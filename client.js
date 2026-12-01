@@ -17,6 +17,9 @@ window.__ModuleLoader__.load({
 
     const NS = 'dshMultiRoot'
     const REMOTE_NAMESPACE = 'multiRoot'
+    const EXPLORER_KIND = 'multi-root-folders'
+    const EXPLORER_ID = '@local/dsh-multi-root/explorer'
+    const ROOTS_CHANGED = 'dsh-multi-root:changed'
     const PLUGIN_ID = '@local/dsh-multi-root'
 
     const en = {
@@ -28,6 +31,7 @@ window.__ModuleLoader__.load({
       'dialog.missing': 'Missing',
       'dialog.remove': 'Remove {name}',
       'dialog.add': 'Add folder',
+      'dialog.browse': 'Browse folders',
       'dialog.hint': 'These folders belong to the same workspace. The agent can read and write every folder under the current file policy; the Files tab still opens the primary folder, and the primary folder cannot be removed.',
       'dialog.close': 'Close',
       'dialog.loading': 'Loading folders…',
@@ -60,6 +64,21 @@ window.__ModuleLoader__.load({
       'settings.failed': 'Could not load workspaces: {message}',
       'settings.roots': 'Folders: {count}',
       'settings.primaryNote': 'The primary folder is the workspace directory and cannot be removed.',
+      'explorer.title': 'Workspace folders',
+      'explorer.guide': 'Browse every folder in this workspace',
+      'explorer.open': 'Browse workspace folders',
+      'explorer.refresh': 'Refresh folders',
+      'explorer.showHidden': 'Show hidden files',
+      'explorer.hideHidden': 'Hide hidden files',
+      'explorer.loading': 'Reading folders…',
+      'explorer.empty': 'This folder is empty.',
+      'explorer.truncated': 'Showing the first entries only.',
+      'explorer.retry': 'Retry',
+      'explorer.error': 'Cannot read this folder: {message}',
+      'explorer.addHint': 'Add more folders with the folder chip in the composer, or from Settings → Workspace folders.',
+      'explorer.noWorkspace': 'This session is not attached to a workspace.',
+      'explorer.openFile': 'Open {name}',
+      'explorer.folders': '{count} folders',
       'error.actionFailed': 'Could not update workspace folders: {message}',
       'error.unauthorized': 'Your session is not authorized. Reload the page and try again.',
       'error.forbidden': 'This browser is not allowed to change workspace folders.',
@@ -80,6 +99,7 @@ window.__ModuleLoader__.load({
       'dialog.missing': '缺失',
       'dialog.remove': '移除 {name}',
       'dialog.add': '添加文件夹',
+      'dialog.browse': '浏览文件夹',
       'dialog.hint': '这些文件夹属于同一个工作区。在当前文件策略允许时，Agent 可以读写每个文件夹；文件侧栏仍打开主目录，且主目录不能移除。',
       'dialog.close': '关闭',
       'dialog.loading': '正在加载文件夹…',
@@ -112,6 +132,21 @@ window.__ModuleLoader__.load({
       'settings.failed': '无法加载工作区：{message}',
       'settings.roots': '{count} 个文件夹',
       'settings.primaryNote': '主目录就是工作区目录，不能移除。',
+      'explorer.title': '工作区文件夹',
+      'explorer.guide': '浏览此工作区的所有文件夹',
+      'explorer.open': '浏览工作区文件夹',
+      'explorer.refresh': '刷新文件夹',
+      'explorer.showHidden': '显示隐藏文件',
+      'explorer.hideHidden': '隐藏隐藏文件',
+      'explorer.loading': '正在读取文件夹…',
+      'explorer.empty': '此文件夹为空。',
+      'explorer.truncated': '仅显示前一部分条目。',
+      'explorer.retry': '重试',
+      'explorer.error': '无法读取此文件夹：{message}',
+      'explorer.addHint': '可通过输入框的文件夹图标或“设置 → 工作区文件夹”添加更多目录。',
+      'explorer.noWorkspace': '此会话未关联工作区。',
+      'explorer.openFile': '打开 {name}',
+      'explorer.folders': '{count} 个文件夹',
       'error.actionFailed': '无法更新工作区文件夹：{message}',
       'error.unauthorized': '当前会话未获授权。请刷新页面后重试。',
       'error.forbidden': '当前浏览器无权修改工作区文件夹。',
@@ -191,6 +226,33 @@ window.__ModuleLoader__.load({
 .mr-check{display:flex;align-items:center;gap:6px;margin:8px 0 0;color:var(--dsw-alias-label-tertiary);font-size:11px;cursor:pointer}
 .mr-check input{margin:0;accent-color:var(--dsw-alias-state-business-primary)}
 .mr-foot{display:flex;align-items:center;justify-content:flex-end;gap:8px;flex-wrap:wrap;margin-top:14px}
+.mr-tab-tool{display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;padding:0;border:0;border-radius:var(--dsw-radius-sm,6px);background:transparent;color:var(--dsw-alias-label-tertiary);line-height:1;cursor:pointer;flex:none}
+.mr-tab-tool:hover{background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-primary)}
+.mr-tab-tool:focus-visible{outline:var(--dsw-focus-ring-width,2px) solid var(--dsw-focus-ring-color,var(--dsw-alias-state-business-primary));outline-offset:1px}
+.mr-title-icon{display:inline-flex;align-items:center;margin-right:4px;color:var(--dsw-alias-label-tertiary);vertical-align:-2px}
+.mr-explorer{display:flex;flex-direction:column;height:100%;min-height:0;color:var(--dsw-alias-label-primary);font-size:12px}
+.mr-explorer-head{display:flex;align-items:center;gap:6px;flex:none;padding:8px 10px;border-bottom:1px solid var(--dsw-alias-border-l1)}
+.mr-explorer-title{flex:auto;min-width:0;font-weight:600;font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.mr-explorer-count{flex:none;color:var(--dsw-alias-label-tertiary);font-size:11px}
+.mr-explorer-tools{display:flex;align-items:center;gap:2px;flex:none}
+.mr-explorer-body{flex:auto;min-height:0;overflow:auto;padding:4px 6px 14px;overscroll-behavior:contain}
+.mr-tree-root{margin:2px 0 6px}
+.mr-tree-root-head{display:flex;align-items:center;gap:6px;width:100%;padding:5px 6px;border:0;border-radius:var(--dsw-radius-sm,6px);background:transparent;color:var(--dsw-alias-label-primary);font:inherit;text-align:left;cursor:pointer}
+.mr-tree-root-head:hover,.mr-tree-row:hover{background:var(--dsw-alias-interactive-bg-hover)}
+.mr-tree-root-head:focus-visible,.mr-tree-row:focus-visible{outline:var(--dsw-focus-ring-width,2px) solid var(--dsw-focus-ring-color,var(--dsw-alias-state-business-primary));outline-offset:-1px}
+.mr-tree-root-text{flex:auto;min-width:0;display:flex;flex-direction:column;gap:1px}
+.mr-tree-root-name{display:flex;align-items:center;gap:5px;font-weight:500;line-height:1.35}
+.mr-tree-root-path{color:var(--dsw-alias-label-tertiary);font-family:var(--ds-font-family-code,ui-monospace,SFMono-Regular,Menlo,monospace);font-size:10px;line-height:1.3;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.mr-tree-caret{display:inline-flex;align-items:center;justify-content:center;width:14px;height:14px;flex:none;color:var(--dsw-alias-label-tertiary);transition:transform var(--ds-transition-duration-fast,.1s) var(--ds-ease-in-out,ease)}
+.mr-tree-caret-open{transform:rotate(90deg)}
+.mr-tree-icon{display:inline-flex;align-items:center;color:var(--dsw-alias-label-tertiary);flex:none}
+.mr-tree-name{flex:auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;line-height:1.35}
+.mr-tree-row{display:flex;align-items:center;gap:6px;width:100%;height:26px;padding:0 6px;border:0;border-radius:var(--dsw-radius-xs,4px);background:transparent;color:var(--dsw-alias-label-primary);font:inherit;text-align:left;cursor:pointer}
+.mr-tree-row:hover .mr-tree-icon,.mr-tree-row:hover .mr-tree-caret{color:var(--dsw-alias-label-secondary)}
+.mr-tree-note{margin:4px 0 4px 22px;color:var(--dsw-alias-label-tertiary);font-size:11px;line-height:1.45;overflow-wrap:anywhere}
+.mr-tree-error{margin:4px 0 4px 22px;color:var(--dsw-alias-state-error-primary);font-size:11px;line-height:1.45;overflow-wrap:anywhere}
+.mr-tree-retry{margin-top:4px}
+.mr-explorer-hint{margin:14px 8px 4px;padding:10px;border:1px dashed var(--dsw-alias-border-l3);border-radius:var(--dsw-radius-md,8px);color:var(--dsw-alias-label-tertiary);font-size:11px;line-height:1.5}
 @media (max-width:520px){.mr-dialog-head{padding:12px 10px 8px 14px}.mr-dialog-body{padding:0 14px 14px}.mr-actions .mr-btn,.mr-foot .mr-btn{min-height:36px}}
 `
 
@@ -351,6 +413,11 @@ window.__ModuleLoader__.load({
       useEffect(() => {
         setSnapshot({ phase: 'loading', data: null, error: null, errorCode: undefined })
       }, [sessionId])
+      useEffect(() => {
+        const onChange = () => { void load() }
+        window.addEventListener(ROOTS_CHANGED, onChange)
+        return () => { window.removeEventListener(ROOTS_CHANGED, onChange) }
+      }, [load])
       useEffect(() => { void load() }, [load])
       const replace = useCallback((data) => {
         generation.current += 1
@@ -672,7 +739,7 @@ window.__ModuleLoader__.load({
      * @param {object} props - workspace view, copy and mutation callbacks.
      * @returns {object} React element.
      */
-    function WorkspaceRoots({ workspace, t, busy, onAdd, onRemove, showHint = true }) {
+    function WorkspaceRoots({ workspace, t, busy, onAdd, onRemove, onBrowse, showHint = true }) {
       return h(Fragment, null,
         h('ul', { className: 'mr-roots' },
           workspace.roots.map(root => h('li', { className: 'mr-root', key: root.path, 'data-multi-root-path': root.path },
@@ -703,12 +770,430 @@ window.__ModuleLoader__.load({
             disabled: busy,
             onClick: onAdd,
           }, h(PlusIcon), t('dialog.add')),
+          onBrowse !== undefined && h('button', {
+            type: 'button',
+            className: 'mr-btn',
+            disabled: busy,
+            onClick: onBrowse,
+          }, h(FolderIcon), t('dialog.browse')),
           busy && h('span', { className: 'mr-status' }, t('dialog.busy')),
         ),
         showHint
           ? h('p', { className: 'mr-hint' }, t('dialog.hint'))
           : h('p', { className: 'mr-hint' }, t('settings.primaryNote')),
       )
+    }
+
+    /** Dispatch the roots-changed event every roots view listens to. */
+    function notifyRootsChanged() {
+      try {
+        window.dispatchEvent(new CustomEvent(ROOTS_CHANGED))
+      } catch {
+        // A non-browser test harness has no window event target.
+      }
+    }
+
+    /**
+     * Open the multi-root explorer tab in the right sidebar.
+     * @param {object} ctx - client context.
+     * @param {string | undefined} sessionId - session to open it for.
+     */
+    function openExplorer(ctx, sessionId) {
+      try {
+        const right = ctx.sidebarRight
+        if (right === undefined) return
+        if (typeof right.isExpanded === 'function' && !right.isExpanded()) right.toggleExpanded()
+        if (sessionId !== undefined && typeof right.openTabIn === 'function') right.openTabIn(sessionId, EXPLORER_KIND)
+        else right.openTab(EXPLORER_KIND)
+      } catch (error) {
+        console.warn('[dsh-multi-root] cannot open the workspace folders tab:', error)
+      }
+    }
+
+    /**
+     * Build the resource address the standard file viewer claims.
+     * @param {string} sessionId - session whose workspace resolves the path.
+     * @param {string} path - absolute file path.
+     * @returns {string} dsh-resource address.
+     */
+    function fileAddress(sessionId, path) {
+      const normalized = path.replace(/\\/g, '/').replace(/^(?:\.\/)+/, '')
+      const encoded = normalized.split('/').map(segment => encodeURIComponent(segment).replace(/%3A/gi, ':')).join('/')
+      return `dsh-resource://file/session/${encodeURIComponent(sessionId)}/${encoded}`
+    }
+
+    /**
+     * Filter and order one directory level for the tree.
+     * @param {object[]} entries - Host listing entries.
+     * @param {boolean} showHidden - whether dot-prefixed entries stay.
+     * @returns {object[]} directory-first ordered entries.
+     */
+    function treeEntries(entries, showHidden) {
+      return entries
+        .filter(entry => showHidden || !entry.hidden)
+        .sort((left, right) => {
+          const leftRank = left.type === 'directory' ? 0 : 1
+          const rightRank = right.type === 'directory' ? 0 : 1
+          if (leftRank !== rightRank) return leftRank - rightRank
+          return left.name < right.name ? -1 : left.name > right.name ? 1 : 0
+        })
+    }
+
+    /** A chevron that points down when its branch is open. */
+    function ChevronIcon({ open }) {
+      return h('svg', {
+        viewBox: '0 0 16 16',
+        width: 12,
+        height: 12,
+        fill: 'none',
+        stroke: 'currentColor',
+        strokeWidth: 1.6,
+        strokeLinecap: 'round',
+        strokeLinejoin: 'round',
+        className: `mr-tree-caret${open ? ' mr-tree-caret-open' : ''}`,
+        'aria-hidden': true,
+      }, h('path', { d: 'm6 3.5 5 4.5-5 4.5' }))
+    }
+
+    /** A file glyph at 13px. */
+    function FileIcon() {
+      return h('svg', {
+        viewBox: '0 0 16 16',
+        width: 13,
+        height: 13,
+        fill: 'none',
+        stroke: 'currentColor',
+        strokeWidth: 1.2,
+        strokeLinejoin: 'round',
+        'aria-hidden': true,
+      },
+      h('path', { d: 'M4 1.75h5l3 3v9.5H4z' }),
+      h('path', { d: 'M9 1.75v3.25h3' }),
+      )
+    }
+
+    /** A refresh glyph at 14px. */
+    function RefreshIcon() {
+      return h('svg', {
+        viewBox: '0 0 16 16',
+        width: 14,
+        height: 14,
+        fill: 'none',
+        stroke: 'currentColor',
+        strokeWidth: 1.4,
+        strokeLinecap: 'round',
+        strokeLinejoin: 'round',
+        'aria-hidden': true,
+      },
+      h('path', { d: 'M13 8a5 5 0 1 1-1.6-3.7' }),
+      h('path', { d: 'M13 2.5V5.5H10' }),
+      )
+    }
+
+    /** An eye glyph at 14px; closed when hidden entries are suppressed. */
+    function EyeIcon({ open }) {
+      return h('svg', {
+        viewBox: '0 0 16 16',
+        width: 14,
+        height: 14,
+        fill: 'none',
+        stroke: 'currentColor',
+        strokeWidth: 1.3,
+        strokeLinecap: 'round',
+        strokeLinejoin: 'round',
+        'aria-hidden': true,
+      },
+      open
+        ? h('path', { d: 'M1.5 8S4 3.5 8 3.5 14.5 8 14.5 8 12 12.5 8 12.5 1.5 8 1.5 8Z' })
+        : h('path', { d: 'M2 2l12 12M6.5 6.7A2.2 2.2 0 0 0 8 10.2c.6 0 1.1-.2 1.5-.6M4.2 4.4C2.6 5.6 1.5 8 1.5 8S4 12.5 8 12.5c1 0 1.9-.3 2.7-.7M7 3.6c.3 0 .7-.1 1-.1 4 0 6.5 4.5 6.5 4.5s-.8 1.4-2 2.5' }),
+      open && h('circle', { cx: 8, cy: 8, r: 2.1 }),
+      )
+    }
+
+    /**
+     * One expanded directory's children.
+     * @param {object} props - level, depth, tree helpers and copy.
+     * @returns {object} React element.
+     */
+    function DirLevel({ level, path, depth, levels, loadDir, showHidden, sessionId, tab, t }) {
+      if (level === undefined || level.phase === 'loading') {
+        return h('p', { className: 'mr-tree-note' }, t('explorer.loading'))
+      }
+      if (level.phase === 'error') {
+        return h('div', { className: 'mr-tree-error' },
+          h('span', null, t('explorer.error', { message: level.error })),
+          h('div', null, h('button', {
+            type: 'button',
+            className: 'mr-btn mr-btn-outline mr-tree-retry',
+            onClick: () => { void loadDir(path) },
+          }, t('explorer.retry'))),
+        )
+      }
+      const entries = treeEntries(level.entries ?? [], showHidden)
+      if (entries.length === 0) return h('p', { className: 'mr-tree-note' }, t('explorer.empty'))
+      const onOpen = (target) => {
+        try {
+          tab.actions.openResource(fileAddress(sessionId, target), { preferNewPane: true })
+        } catch (error) {
+          console.warn('[dsh-multi-root] cannot open the selected file:', error)
+        }
+      }
+      return h(Fragment, null,
+        entries.map(entry => entry.type === 'directory'
+          ? h(DirNode, {
+            key: entry.path,
+            entry,
+            depth,
+            levels,
+            loadDir,
+            showHidden,
+            sessionId,
+            tab,
+            t,
+          })
+          : h('button', {
+            key: entry.path,
+            type: 'button',
+            className: 'mr-tree-row',
+            style: { paddingLeft: `${String(6 + depth * 12)}px` },
+            title: entry.path,
+            'aria-label': t('explorer.openFile', { name: entry.name }),
+            onClick: () => { onOpen(entry.path) },
+          },
+          h('span', { className: 'mr-tree-caret' }),
+          h('span', { className: 'mr-tree-icon' }, h(FileIcon)),
+          h('span', { className: 'mr-tree-name' }, entry.name),
+          )),
+        level.truncated === true && h('p', { className: 'mr-tree-note' }, t('explorer.truncated')),
+      )
+    }
+
+    /**
+     * One collapsible directory row and its lazily loaded children.
+     * @param {object} props - entry, depth and tree helpers.
+     * @returns {object} React element.
+     */
+    function DirNode({ entry, depth, levels, loadDir, showHidden, sessionId, tab, t }) {
+      const [open, setOpen] = useState(false)
+      const level = levels[entry.path]
+      useEffect(() => {
+        if (open && level === undefined) void loadDir(entry.path)
+      }, [open, level, loadDir, entry.path])
+      return h(Fragment, null,
+        h('button', {
+          type: 'button',
+          className: 'mr-tree-row',
+          style: { paddingLeft: `${String(6 + depth * 12)}px` },
+          title: entry.path,
+          'aria-expanded': open,
+          onClick: () => { setOpen(value => !value) },
+        },
+        h(ChevronIcon, { open }),
+        h('span', { className: 'mr-tree-icon' }, h(FolderIcon)),
+        h('span', { className: 'mr-tree-name' }, entry.name),
+        ),
+        open && h(DirLevel, {
+          level,
+          path: entry.path,
+          depth: depth + 1,
+          levels,
+          loadDir,
+          showHidden,
+          sessionId,
+          tab,
+          t,
+        }),
+      )
+    }
+
+    /**
+     * One workspace root and its lazily loaded tree.
+     * @param {object} props - root view, tree mode and open state.
+     * @returns {object} React element.
+     */
+    function RootTree({ root, workspaceId, sessionId, tab, t, showHidden, open, onToggle, refreshToken }) {
+      const [levels, setLevels] = useState({})
+      const alive = useRef(true)
+      // One epoch per tree generation: a refresh retires every in-flight load,
+      // while sibling folders expanded at the same time keep their own results.
+      const epoch = useRef(0)
+      useEffect(() => {
+        alive.current = true
+        return () => { alive.current = false }
+      }, [])
+      useEffect(() => {
+        epoch.current += 1
+        setLevels({})
+      }, [refreshToken, workspaceId, root.path])
+      const loadDir = useCallback(async (path) => {
+        const at = epoch.current
+        setLevels(previous => ({ ...previous, [path]: { phase: 'loading' } }))
+        try {
+          const data = await callHost('list', { workspaceId, path })
+          if (!alive.current || at !== epoch.current) return
+          setLevels(previous => ({
+            ...previous,
+            [path]: { phase: 'ready', entries: data.entries ?? [], truncated: data.truncated === true },
+          }))
+        } catch (error) {
+          if (!alive.current || at !== epoch.current) return
+          setLevels(previous => ({ ...previous, [path]: { phase: 'error', error: describeError(t, error) } }))
+        }
+      }, [workspaceId, t])
+      const level = levels[root.path]
+      useEffect(() => {
+        if (open && level === undefined) void loadDir(root.path)
+      }, [open, level, loadDir, root.path])
+      return h('section', { className: 'mr-tree-root' },
+        h('button', {
+          type: 'button',
+          className: 'mr-tree-root-head',
+          'aria-expanded': open,
+          onClick: () => { onToggle(root.path) },
+        },
+        h(ChevronIcon, { open }),
+        h('span', { className: 'mr-tree-icon' }, h(FolderIcon)),
+        h('span', { className: 'mr-tree-root-text' },
+          h('span', { className: 'mr-tree-root-name' },
+            h('span', null, root.name),
+            root.primary && h('span', { className: 'mr-badge' }, t('dialog.primary')),
+            !root.exists && h('span', { className: 'mr-badge mr-badge-missing' }, t('dialog.missing')),
+          ),
+          h('span', { className: 'mr-tree-root-path' }, root.path),
+        ),
+        ),
+        open && h(DirLevel, {
+          level,
+          path: root.path,
+          depth: 1,
+          levels,
+          loadDir,
+          showHidden,
+          sessionId,
+          tab,
+          t,
+        }),
+      )
+    }
+
+    /**
+     * The right-sidebar multi-root explorer page.
+     * @param {object} props - tab runtime props and copy.
+     * @returns {object} React element.
+     */
+    function ExplorerBody(props) {
+      const t = props.t ?? I18N.t
+      const sessionId = props.sessionId
+      const { tab } = props.useTabInfo()
+      const { snapshot, load } = useRootsData(sessionId)
+      const [showHidden, setShowHidden] = useState(false)
+      const [collapsed, setCollapsed] = useState(() => new Set())
+      const [refreshToken, setRefreshToken] = useState(0)
+      const workspace = snapshot.data === null
+        ? undefined
+        : snapshot.data.workspaces.find(entry => entry.workspaceId === snapshot.data.currentWorkspaceId)
+      const refresh = () => {
+        setRefreshToken(value => value + 1)
+        void load()
+      }
+      const toggleRoot = (path) => {
+        setCollapsed((previous) => {
+          const next = new Set(previous)
+          if (next.has(path)) next.delete(path)
+          else next.add(path)
+          return next
+        })
+      }
+      if (workspace === undefined) {
+        const failed = snapshot.error !== null
+        return h('div', { className: 'mr-explorer' },
+          h('div', { className: 'mr-explorer-head' },
+            h('span', { className: 'mr-explorer-title' }, t('explorer.title')),
+          ),
+          h('div', { className: 'mr-explorer-body' },
+            failed
+              ? h(Fragment, null,
+                h('p', { className: 'mr-error', role: 'alert' }, t('explorer.error', { message: describeSnapshotError(t, snapshot) })),
+                h('div', { className: 'mr-actions' },
+                  h('button', { type: 'button', className: 'mr-btn mr-btn-primary', onClick: () => { void load() } }, t('explorer.retry')),
+                ),
+              )
+              : snapshot.data === null
+                ? h('p', { className: 'mr-loading' }, t('explorer.loading'))
+                : h('p', { className: 'mr-empty' }, t('explorer.noWorkspace')),
+          ),
+        )
+      }
+      const extras = workspace.roots.filter(root => !root.primary).length
+      return h('div', { className: 'mr-explorer' },
+        h('div', { className: 'mr-explorer-head' },
+          h('span', { className: 'mr-explorer-title' }, t('explorer.title')),
+          h('span', { className: 'mr-explorer-count' }, t('explorer.folders', { count: String(workspace.roots.length) })),
+          h('div', { className: 'mr-explorer-tools' },
+            h('button', {
+              type: 'button',
+              className: 'mr-tab-tool',
+              title: t(showHidden ? 'explorer.hideHidden' : 'explorer.showHidden'),
+              'aria-label': t(showHidden ? 'explorer.hideHidden' : 'explorer.showHidden'),
+              'aria-pressed': showHidden,
+              onClick: () => { setShowHidden(value => !value) },
+            }, h(EyeIcon, { open: showHidden })),
+            h('button', {
+              type: 'button',
+              className: 'mr-tab-tool',
+              title: t('explorer.refresh'),
+              'aria-label': t('explorer.refresh'),
+              onClick: refresh,
+            }, h(RefreshIcon)),
+          ),
+        ),
+        h('div', { className: 'mr-explorer-body' },
+          workspace.roots.map(root => h(RootTree, {
+            key: `${workspace.workspaceId}:${root.path}`,
+            root,
+            workspaceId: workspace.workspaceId,
+            sessionId,
+            tab,
+            t,
+            showHidden,
+            open: !collapsed.has(root.path),
+            onToggle: toggleRoot,
+            refreshToken,
+          })),
+          snapshot.error !== null && h('p', { className: 'mr-error', role: 'alert' }, t('explorer.error', { message: describeSnapshotError(t, snapshot) })),
+          extras === 0 && h('p', { className: 'mr-explorer-hint' }, t('explorer.addHint')),
+        ),
+      )
+    }
+
+    /**
+     * The explorer tab's chip title.
+     * @param {object} props - tab information hook.
+     * @returns {object} React element.
+     */
+    function ExplorerTitle(props) {
+      const { tab } = props.useTabInfo()
+      return h(Fragment, null,
+        h('span', { className: 'mr-title-icon' }, h(FolderIcon, { size: 16 })),
+        tab.title,
+      )
+    }
+
+    /**
+     * The Files page header action that opens the multi-root explorer.
+     * @param {object} props - session and copy.
+     * @returns {object} React element.
+     */
+    function FilesExplorerAction(props) {
+      const t = props.t ?? I18N.t
+      return h('button', {
+        type: 'button',
+        className: 'mr-tab-tool',
+        title: t('explorer.open'),
+        'aria-label': t('explorer.open'),
+        'data-multi-root-explorer-action': true,
+        onClick: () => { openExplorer(I18N.ctx, props.sessionId) },
+      }, h(FolderIcon, { size: 16 }))
     }
 
     /**
@@ -777,6 +1262,7 @@ window.__ModuleLoader__.load({
         try {
           const data = await mutate('add', { sessionId, workspaceId: workspace.workspaceId, path })
           replace(data)
+          notifyRootsChanged()
           setPicker(false)
           setNotice(data.added === false ? t('dialog.exists') : t('dialog.added', { path }))
         } catch (failure) {
@@ -797,6 +1283,7 @@ window.__ModuleLoader__.load({
         try {
           const data = await mutate('remove', { sessionId, workspaceId: workspace.workspaceId, path })
           replace(data)
+          notifyRootsChanged()
           setNotice(data.removed === false ? t('dialog.absent') : t('dialog.removed', { path }))
         } catch (failure) {
           setError(t('error.actionFailed', { message: describeError(t, failure) }))
@@ -826,6 +1313,7 @@ window.__ModuleLoader__.load({
             busy,
             onAdd: () => { setPicker(true) },
             onRemove: remove,
+            onBrowse: () => { onClose(); openExplorer(I18N.ctx, sessionId) },
           }),
           notice !== null && h('p', { className: 'mr-status', role: 'status' }, notice),
           error !== null && h('p', { className: 'mr-error', role: 'alert' }, error),
@@ -878,6 +1366,7 @@ window.__ModuleLoader__.load({
         try {
           const data = await mutate('add', { workspaceId, path })
           replace(data)
+          notifyRootsChanged()
           setPickerFor(null)
           setNotice(data.added === false ? t('dialog.exists') : t('dialog.added', { path }))
         } catch (failure) {
@@ -899,6 +1388,7 @@ window.__ModuleLoader__.load({
         try {
           const data = await mutate('remove', { workspaceId, path })
           replace(data)
+          notifyRootsChanged()
           setNotice(data.removed === false ? t('dialog.absent') : t('dialog.removed', { path }))
         } catch (failure) {
           setErrorId(workspaceId)
@@ -964,7 +1454,7 @@ window.__ModuleLoader__.load({
     const I18N = { t: (key) => key, ctx: null }
 
     return {
-      inject: ['slots', 'locale', 'remote', 'remote.directoryPicker', 'connection'],
+      inject: ['slots', 'locale', 'remote', 'remote.directoryPicker', 'connection', 'sidebarRightTabs', 'sidebarRight'],
       apply(ctx) {
         I18N.ctx = ctx
         HOST.ctx = ctx
@@ -988,6 +1478,43 @@ window.__ModuleLoader__.load({
         }, 'dsh-multi-root: styles')
 
         ctx.effect(() => ctx.locale.register(NS, { zh, en }), 'dsh-multi-root: dictionaries')
+
+        // The multi-root explorer is a right-sidebar tab type: the built-in
+        // Files page is rooted at the primary directory, so this type is the
+        // place where every root of the workspace is browsable.
+        ctx.effect(() => ctx.sidebarRightTabs.register({
+          id: EXPLORER_ID,
+          kind: EXPLORER_KIND,
+          priority: 'builtin',
+          keepMounted: true,
+          title: () => I18N.t('explorer.title'),
+          guide: [{
+            id: 'workspace-folders',
+            order: 20,
+            title: () => I18N.t('explorer.title'),
+            description: () => I18N.t('explorer.guide'),
+            icon: FolderIcon,
+          }],
+        }), 'dsh-multi-root: explorer type')
+
+        ctx.slots.inject('sidebar.right.pane.tab', () => ctx.slots.register({
+          name: 'sidebar.right.pane.tab',
+          key: EXPLORER_ID,
+          locale: NS,
+        }, ExplorerBody))
+
+        ctx.slots.inject('sidebar.right.pane.tab.title', () => ctx.slots.register({
+          name: 'sidebar.right.pane.tab.title',
+          key: EXPLORER_ID,
+          locale: NS,
+        }, ExplorerTitle))
+
+        ctx.slots.inject('sidebar.right.tab.files.actions', () => ctx.slots.register({
+          name: 'sidebar.right.tab.files.actions',
+          id: 'multi-root-explorer',
+          order: 20,
+          locale: NS,
+        }, FilesExplorerAction))
 
         ctx.slots.inject('conversation.input.left', () => ctx.slots.register({
           name: 'conversation.input.left',

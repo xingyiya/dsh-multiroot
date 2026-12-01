@@ -122,6 +122,10 @@ test('multi-root host: registry, prompt, grants and remote facade', async (t) =>
   await mkdir(primary)
   await mkdir(extra)
   await mkdir(extra2)
+  const childDir = join(primary, 'src')
+  await mkdir(childDir)
+  await writeFile(join(childDir, 'a.txt'), 'a')
+  await writeFile(join(primary, 'file.txt'), 'x')
   const filePath = join(root, 'not-a-directory.txt')
   await writeFile(filePath, 'x')
   const workspace = { id: 'w1', title: 'Primary', path: await realpath(primary) }
@@ -149,7 +153,7 @@ test('multi-root host: registry, prompt, grants and remote facade', async (t) =>
     '@deepseek-ai/dsh-typert-protocol/remote-methods',
   )
   assert.equal(marker.value.version, 1)
-  assert.deepEqual(Array.from(marker.value.methods, entry => entry.method), ['state', 'add', 'remove'])
+  assert.deepEqual(Array.from(marker.value.methods, entry => entry.method), ['state', 'add', 'remove', 'list'])
 
   const state = await remote.state('s1')
   assert.equal(state.ok, true)
@@ -208,6 +212,31 @@ test('multi-root host: registry, prompt, grants and remote facade', async (t) =>
   const badWorkspace = await remote.add('missing', extra, 's1')
   assert.equal(badWorkspace.ok, false)
   assert.equal(badWorkspace.error.code, 'workspace-not-found')
+
+  const primaryListing = await remote.list('w1', workspace.path)
+  assert.equal(primaryListing.ok, true)
+  assert.equal(primaryListing.value.path, workspace.path)
+  const rootNames = primaryListing.value.entries.map(entry => entry.name)
+  assert.ok(rootNames.includes('src'), 'the listing names the child folder')
+  assert.ok(rootNames.includes('file.txt'), 'the listing names the file')
+  assert.equal(primaryListing.value.entries.find(entry => entry.name === 'src').type, 'directory')
+  assert.equal(primaryListing.value.entries.find(entry => entry.name === 'file.txt').type, 'file')
+
+  const childListing = await remote.list('w1', childDir)
+  assert.equal(childListing.ok, true)
+  assert.deepEqual(Array.from(childListing.value.entries, entry => entry.name), ['a.txt'])
+
+  const outsideListing = await remote.list('w1', root)
+  assert.equal(outsideListing.ok, false)
+  assert.equal(outsideListing.error.code, 'outside-root')
+
+  const fileListing = await remote.list('w1', filePath)
+  assert.equal(fileListing.ok, false)
+  assert.equal(fileListing.error.code, 'not-directory')
+
+  const missingListing = await remote.list('missing', workspace.path)
+  assert.equal(missingListing.ok, false)
+  assert.equal(missingListing.error.code, 'workspace-not-found')
 
   // A session created later gets the granted roots through agent/created.
   await service.addRoot('w1', extra)

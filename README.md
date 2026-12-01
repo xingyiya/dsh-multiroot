@@ -13,6 +13,8 @@ This plugin keeps the original folders where they are:
   and `bash` work in all of them under the normal `workspace-write` policy.
 - A prompt-context entry tells the model the exact roots and asks it to use
   absolute paths across them.
+- A **Workspace folders** tab in the right sidebar browses every root with
+  lazy directory trees and opens files in the normal preview.
 - Grants are runtime-only and are re-applied automatically whenever a session
   starts or resumes.
 
@@ -31,16 +33,29 @@ This plugin keeps the original folders where they are:
 Open **Settings → Workspace folders**. Each registered workspace lists its
 roots, and each card has its own **Add folder** button.
 
+**Browse every folder**
+
+The built-in Files page is rooted at the primary directory, so this plugin adds
+its own **Workspace folders** tab to the right sidebar:
+
+1. Open it from the folder icon in the **Files page header**, from the folder
+   chip dialog's **Browse folders**, or from the right-sidebar guide.
+2. Each root is an expandable tree; folders load lazily and files open in the
+   normal preview (a new pane is preferred when the layout can split).
+3. Use the eye button to show or hide dot-prefixed entries, and the refresh
+   button to reload the tree.
+
 Changes apply immediately to running sessions: the new writable roots are
 granted before the next tool call, and the next model step receives the updated
 root list. No restart or new session is required.
 
 ## Limits
 
-- The **Files** tab and the `@` file picker still browse the primary folder
-  only; additional roots are reached by absolute path (by the agent, or by
-  opening the file through another tool). This plugin manages the roots and the
-  agent's access, not the built-in explorer.
+- The built-in **Files** tab and the `@` file picker still browse the primary
+  folder only. Use the plugin's **Workspace folders** tab in the right sidebar
+  to browse every root; the agent can also use absolute paths directly.
+- The explorer reads directories only through the configured roots; a symlink
+  that points outside them is shown but cannot be expanded.
 - Additional roots follow the session's file policy. Under `workspace-write` they
   are writable like the primary root; there is no per-root read-only switch.
 - A workspace can hold up to 32 additional roots.
@@ -58,7 +73,7 @@ root list. No restart or new session is required.
 | File | Purpose |
 | --- | --- |
 | `index.js` | Host plugin: durable roots, sandbox grants, prompt context, Typert SRC Remote facade |
-| `client.js` | Browser plugin: composer chip, dialogs, folder browser, settings page |
+| `client.js` | Browser plugin: composer chip, dialogs, folder browser, settings page, multi-root explorer tab |
 | `cordis.patch.yml` | Bundle patch inserting the Host row |
 | `locale/en.json`, `locale/zh.json` | Plugin Manager display metadata |
 | `icon.svg` | Plugin icon |
@@ -74,6 +89,6 @@ halves talk over DSH's shared `/api` Remote channel, so the Desktop shell works
 the same way as the served Web page.
 
 For a Desktop app on another machine, use the packed
-`dist/local-dsh-multi-root-1.0.1.tgz` and enter its absolute path in that field,
+`dist/local-dsh-multi-root-1.0.2.tgz` and enter its absolute path in that field,
 or run `dsh plugin --profile desktop add /path/to/the.tgz`. See
 [INSTALL.md](INSTALL.md) for both routes, labels, and troubleshooting.

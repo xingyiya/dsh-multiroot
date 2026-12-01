@@ -15,8 +15,8 @@
  * @module dsh-multi-root
  */
 
-import { basename, isAbsolute } from 'node:path'
-import { realpath, stat } from 'node:fs/promises'
+import { basename, isAbsolute, join, sep } from 'node:path'
+import { readdir, realpath, stat } from 'node:fs/promises'
 
 /** Cordis plugin name used by loader diagnostics. */
 export const name = 'multi-root'
@@ -32,6 +32,9 @@ const TABLE_NAME = 'roots'
 
 /** Upper bound on extra roots per workspace, keeping prompt context bounded. */
 const MAX_ROOTS = 32
+
+/** Upper bound on one directory listing returned to the explorer. */
+const MAX_DIRECTORY_ENTRIES = 500
 
 /** A business failure the HTTP layer maps to a status and code. */
 export class MultiRootError extends Error {
@@ -82,6 +85,23 @@ const domainSpec = {
 
 /** The Unicode NUL character a path must never carry. */
 const NUL = String.fromCharCode(0)
+
+/**
+ * Whether one canonical path is the root itself or sits below it.
+ * @param {string} root - canonical root path.
+ * @param {string} target - canonical candidate path.
+ * @returns {boolean} containment verdict; Windows comparison is case-insensitive.
+ */
+function isPathUnder(root, target) {
+  const normalize = process.platform === 'win32'
+    ? value => value.toLowerCase()
+    : value => value
+  const base = normalize(root)
+  const candidate = normalize(target)
+  if (candidate === base) return true
+  const prefix = base.endsWith(sep) ? base : base + sep
+  return candidate.startsWith(prefix)
+}
 
 /**
  * Whether the stored directory currently exists as a directory.
@@ -416,6 +436,66 @@ export function apply(ctx) {
   }
 
   /**
+   * List one directory below any root of a workspace for the browser explorer.
+   * @param {string} workspaceId - workspace whose roots bound the listing.
+   * @param {string} path - absolute directory path.
+   * @returns {Promise<{ path: string, entries: object[], truncated: boolean }>} listing.
+   */
+  async function listRootDirectory(workspaceId, path) {
+    await ready
+    const workspace = requireWorkspace(workspaceId)
+    if (typeof path !== 'string' || !isAbsolute(path) || path.includes(NUL)) {
+      throw new MultiRootError('invalid-path', 'the folder path must be an absolute path without NUL bytes')
+    }
+    let canonical
+    try {
+      canonical = await realpath(path)
+    } catch (error) {
+      throw new MultiRootError('invalid-path', `cannot resolve ${JSON.stringify(path)}: ${error instanceof Error ? error.message : String(error)}`)
+    }
+    let info
+    try {
+      info = await stat(canonical)
+    } catch (error) {
+      throw new MultiRootError('unreadable', `cannot read ${JSON.stringify(path)}: ${error instanceof Error ? error.message : String(error)}`)
+    }
+    if (!info.isDirectory()) {
+      throw new MultiRootError('not-directory', `${JSON.stringify(path)} is not a directory`)
+    }
+    const roots = [workspace.path, ...(rootsByWorkspace.get(workspaceId) ?? [])]
+    if (!roots.some(root => isPathUnder(root, canonical))) {
+      throw new MultiRootError('outside-root', `${JSON.stringify(path)} is outside this workspace's roots`)
+    }
+    let dirents
+    try {
+      dirents = await readdir(canonical, { withFileTypes: true })
+    } catch (error) {
+      throw new MultiRootError('unreadable', `cannot read ${JSON.stringify(path)}: ${error instanceof Error ? error.message : String(error)}`)
+    }
+    dirents.sort((left, right) => left.name < right.name ? -1 : left.name > right.name ? 1 : 0)
+    const truncated = dirents.length > MAX_DIRECTORY_ENTRIES
+    const entries = await Promise.all(dirents.slice(0, MAX_DIRECTORY_ENTRIES).map(async (dirent) => {
+      const child = join(canonical, dirent.name)
+      let type = dirent.isDirectory() ? 'directory' : dirent.isFile() ? 'file' : 'other'
+      if (dirent.isSymbolicLink()) {
+        try {
+          const followed = await stat(child)
+          type = followed.isDirectory() ? 'directory' : followed.isFile() ? 'file' : 'other'
+        } catch {
+          type = 'other'
+        }
+      }
+      return {
+        name: dirent.name,
+        path: child,
+        type,
+        hidden: dirent.name.startsWith('.'),
+      }
+    }))
+    return { path: canonical, entries, truncated }
+  }
+
+  /**
    * Bring one live session's writable-root grants in line with the registry.
    * @param {{ session: { id: string, header: { cwd?: string } } }} agent - live agent.
    * @returns {Promise<void>} resolution after grants settle.
@@ -606,6 +686,15 @@ export function apply(ctx) {
     }
 
     /**
+     * @param {string} workspaceId - workspace whose roots bound the listing.
+     * @param {string} path - absolute directory path.
+     * @returns {Promise<object>} enveloped directory listing.
+     */
+    async list(workspaceId, path) {
+      return remoteCall(() => listRootDirectory(workspaceId, path))
+    }
+
+    /**
      * @param {string} workspaceId - target workspace.
      * @param {string} path - stored root path.
      * @param {string | null} sessionId - caller session, when any.
@@ -628,6 +717,7 @@ export function apply(ctx) {
         { method: 'state', invocation: { kind: 'direct' } },
         { method: 'add', invocation: { kind: 'direct' } },
         { method: 'remove', invocation: { kind: 'direct' } },
+        { method: 'list', invocation: { kind: 'direct' } },
       ],
     },
     configurable: true,

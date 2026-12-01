@@ -46,12 +46,27 @@ test('multi-root client: bundle registers both surfaces', async () => {
   }
   const exports = registration.factory(require)
   assert.equal(typeof exports.apply, 'function')
-  assert.deepEqual(Array.from(exports.inject), ['slots', 'locale', 'remote', 'remote.directoryPicker', 'connection'])
+  assert.deepEqual(Array.from(exports.inject), [
+    'slots', 'locale', 'remote', 'remote.directoryPicker', 'connection', 'sidebarRightTabs', 'sidebarRight',
+  ])
 
   const slots = []
+  const tabTypes = []
   const dictionaries = []
   const cleanups = []
   const ctx = {
+    sidebarRightTabs: {
+      register(definition) {
+        tabTypes.push(definition)
+        return () => {}
+      },
+    },
+    sidebarRight: {
+      isExpanded: () => true,
+      toggleExpanded: () => {},
+      openTab: () => {},
+      openTabIn: () => {},
+    },
     effect(setup) {
       const cleanup = setup()
       if (typeof cleanup === 'function') cleanups.push(cleanup)
@@ -77,11 +92,23 @@ test('multi-root client: bundle registers both surfaces', async () => {
     assert.equal(typeof dictionaries[0].dictionary.en[key], 'string', `en has ${key}`)
     assert.equal(typeof dictionaries[0].dictionary.zh[key], 'string', `zh has ${key}`)
   }
-  assert.equal(slots.length, 2)
-  assert.deepEqual(slots.map(entry => entry.options.name), ['conversation.input.left', 'settings.section'])
+  const slotNames = slots.map(entry => entry.options.name)
+  for (const name of [
+    'conversation.input.left',
+    'settings.section',
+    'sidebar.right.pane.tab',
+    'sidebar.right.pane.tab.title',
+    'sidebar.right.tab.files.actions',
+  ]) {
+    assert.ok(slotNames.includes(name), `registered ${name}`)
+  }
   assert.equal(slots.every(entry => entry.options.locale === 'dshMultiRoot'), true)
-  assert.equal(typeof slots[0].component, 'function')
-  assert.equal(typeof slots[1].component, 'function')
+  assert.equal(slots.every(entry => typeof entry.component === 'function'), true)
+  assert.equal(tabTypes.length, 1)
+  assert.equal(tabTypes[0].kind, 'multi-root-folders')
+  assert.equal(tabTypes[0].id, '@local/dsh-multi-root/explorer')
+  assert.equal(tabTypes[0].keepMounted, true)
+  assert.equal(tabTypes[0].guide.length, 1)
   assert.equal(styles.length, 1)
   assert.match(styles[0].textContent, /\.mr-dialog\{/)
   for (const cleanup of cleanups) cleanup()

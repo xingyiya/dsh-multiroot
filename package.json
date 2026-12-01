@@ -1,6 +1,6 @@
 {
   "name": "@local/dsh-multi-root",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "private": true,
   "type": "module",
   "description": "Multi-root workspaces for DeepSeek Harness: one workspace can open several folders from different locations.",
@@ -32,7 +32,9 @@
       "inject": [
         "@deepseek-ai/dsh-client-connection",
         "@deepseek-ai/dsh-api-remotes",
-        "@deepseek-ai/dsh-client-ui-conversation"
+        "@deepseek-ai/dsh-client-ui-conversation",
+        "@deepseek-ai/dsh-client-ui-sidebar-right",
+        "@deepseek-ai/dsh-client-ui-sidebar-files"
       ]
     }
   }
