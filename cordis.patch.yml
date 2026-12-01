@@ -1,0 +1,5 @@
+# dsh-multi-root bundle patch: inserts the Host plugin row. The same package
+# exports ./client, which the Web boot graph loads as the browser half.
+- insert:
+    - id: dsh-multi-root
+      name: '@local/dsh-multi-root'

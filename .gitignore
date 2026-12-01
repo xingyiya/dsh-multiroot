@@ -1,0 +1,28 @@
+# Dependencies
+node_modules/
+
+# Packaged build output (regenerate with `npm pack`)
+dist/
+*.tgz
+
+# Disposable DSH profiles and storage used for local verification
+.dsh-*/
+.dsh-test/
+.dsh-tar/
+.dsh-rpc/
+.dsh-final*/
+.dsh-last/
+.dsh-v101/
+
+# Test and tooling output
+coverage/
+*.log
+*.tsbuildinfo
+
+# Editor and OS noise
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.swp
+*~

@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Multi-root workspaces",
+    "description": "Add folders from different locations to one workspace. Click the folder chip in the composer toolbar to add or remove roots; each new root is granted to running and new sessions, and the agent can read and write it with absolute paths under the current file policy. Manage every workspace from Settings > Workspace folders. The Files tab still opens only the primary folder."
+  }
+}
