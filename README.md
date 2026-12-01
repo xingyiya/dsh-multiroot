@@ -40,10 +40,12 @@ its own **Workspace folders** tab to the right sidebar:
 
 1. Open it from the folder icon in the **Files page header**, from the folder
    chip dialog's **Browse folders**, or from the right-sidebar guide.
-2. Each root is an expandable tree; folders load lazily and files open in the
-   normal preview (a new pane is preferred when the layout can split).
-3. Use the eye button to show or hide dot-prefixed entries, and the refresh
-   button to reload the tree.
+2. The primary root opens expanded; additional roots start collapsed so a
+   workspace with many roots makes one read, not one per root.
+3. Every folder loads only when you expand it, and files open in the normal
+   preview (a new pane is preferred when the layout can split).
+4. Use the eye button to show or hide dot-prefixed entries, and the refresh
+   button (or the sidebar's refresh shortcut) to reload the tree.
 
 Changes apply immediately to running sessions: the new writable roots are
 granted before the next tool call, and the next model step receives the updated
@@ -54,8 +56,10 @@ root list. No restart or new session is required.
 - The built-in **Files** tab and the `@` file picker still browse the primary
   folder only. Use the plugin's **Workspace folders** tab in the right sidebar
   to browse every root; the agent can also use absolute paths directly.
-- The explorer reads directories only through the configured roots; a symlink
-  that points outside them is shown but cannot be expanded.
+- The explorer reads directories only through the configured roots. A symlink
+  that leaves them, a symlinked file, and special files are listed for
+  orientation but are not clickable: DSH's preview refuses a symlinked file by
+  design, and a link outside the roots could not be listed.
 - Additional roots follow the session's file policy. Under `workspace-write` they
   are writable like the primary root; there is no per-root read-only switch.
 - A workspace can hold up to 32 additional roots.

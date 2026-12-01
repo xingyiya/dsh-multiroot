@@ -4,7 +4,7 @@
  * a running Harness.
  */
 import assert from 'node:assert/strict'
-import { mkdtemp, mkdir, realpath, rm, writeFile } from 'node:fs/promises'
+import { mkdtemp, mkdir, realpath, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
@@ -128,6 +128,11 @@ test('multi-root host: registry, prompt, grants and remote facade', async (t) =>
   await writeFile(join(primary, 'file.txt'), 'x')
   const filePath = join(root, 'not-a-directory.txt')
   await writeFile(filePath, 'x')
+  // Inside link to a sibling file, inside link to a child folder, and a link
+  // that escapes every root.
+  await symlink(join(primary, 'file.txt'), join(primary, 'link-file.txt'))
+  await symlink(childDir, join(primary, 'link-dir'))
+  await symlink(filePath, join(primary, 'link-outside.txt'))
   const workspace = { id: 'w1', title: 'Primary', path: await realpath(primary) }
   const session = { id: 's1', header: { cwd: workspace.path } }
   const agent = { session }
@@ -221,6 +226,14 @@ test('multi-root host: registry, prompt, grants and remote facade', async (t) =>
   assert.ok(rootNames.includes('file.txt'), 'the listing names the file')
   assert.equal(primaryListing.value.entries.find(entry => entry.name === 'src').type, 'directory')
   assert.equal(primaryListing.value.entries.find(entry => entry.name === 'file.txt').type, 'file')
+  const linkTypes = Object.fromEntries(primaryListing.value.entries
+    .filter(entry => entry.name.startsWith('link-'))
+    .map(entry => [entry.name, entry.type]))
+  assert.deepEqual(linkTypes, {
+    'link-dir': 'directory',
+    'link-file.txt': 'other',
+    'link-outside.txt': 'other',
+  }, 'symlinked files and escaping links are not offered as files')
 
   const childListing = await remote.list('w1', childDir)
   assert.equal(childListing.ok, true)

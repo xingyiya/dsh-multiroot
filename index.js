@@ -477,10 +477,15 @@ export function apply(ctx) {
     const entries = await Promise.all(dirents.slice(0, MAX_DIRECTORY_ENTRIES).map(async (dirent) => {
       const child = join(canonical, dirent.name)
       let type = dirent.isDirectory() ? 'directory' : dirent.isFile() ? 'file' : 'other'
+      // A final symlink is followed only when the target stays inside one of
+      // this workspace's roots, and only directories stay usable: the standard
+      // preview refuses a symlinked file by design, and a link leaving the
+      // roots could not be listed anyway.
       if (dirent.isSymbolicLink()) {
         try {
-          const followed = await stat(child)
-          type = followed.isDirectory() ? 'directory' : followed.isFile() ? 'file' : 'other'
+          const target = await realpath(child)
+          const contained = roots.some(root => isPathUnder(root, target))
+          type = contained && (await stat(target)).isDirectory() ? 'directory' : 'other'
         } catch {
           type = 'other'
         }

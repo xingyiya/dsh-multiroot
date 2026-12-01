@@ -68,23 +68,29 @@ window.__ModuleLoader__.load({
       'explorer.guide': 'Browse every folder in this workspace',
       'explorer.open': 'Browse workspace folders',
       'explorer.refresh': 'Refresh folders',
-      'explorer.showHidden': 'Show hidden files',
-      'explorer.hideHidden': 'Hide hidden files',
+      'explorer.showHidden': 'Show hidden entries',
+      'explorer.hideHidden': 'Hide hidden entries',
       'explorer.loading': 'Reading folders…',
       'explorer.empty': 'This folder is empty.',
+      'explorer.emptyHidden': 'Only hidden entries are here.',
+      'explorer.notPreviewable': 'Not previewable here (symlink or special file)',
       'explorer.truncated': 'Showing the first entries only.',
       'explorer.retry': 'Retry',
       'explorer.error': 'Cannot read this folder: {message}',
       'explorer.addHint': 'Add more folders with the folder chip in the composer, or from Settings → Workspace folders.',
+      'explorer.addHintNone': 'Add folders with the folder chip in the composer, or from Settings → Workspace folders.',
       'explorer.noWorkspace': 'This session is not attached to a workspace.',
       'explorer.openFile': 'Open {name}',
       'explorer.folders': '{count} folders',
+      'explorer.foldersOne': '1 folder',
       'error.actionFailed': 'Could not update workspace folders: {message}',
       'error.unauthorized': 'Your session is not authorized. Reload the page and try again.',
       'error.forbidden': 'This browser is not allowed to change workspace folders.',
       'error.unavailable': 'The workspace folder service is unavailable.',
       'error.workspaceGone': 'That workspace is no longer registered.',
       'error.invalidPath': 'That folder does not exist or the path is not absolute.',
+      'error.outsideRoot': 'That folder is outside this workspace\'s roots.',
+      'error.unreadable': 'That folder cannot be read.',
       'error.notDirectory': 'That path is not a folder.',
       'error.tooMany': 'This workspace already has the maximum number of additional folders.',
       'error.pickerUnavailable': 'The folder browser is unavailable in this deployment.',
@@ -136,23 +142,29 @@ window.__ModuleLoader__.load({
       'explorer.guide': '浏览此工作区的所有文件夹',
       'explorer.open': '浏览工作区文件夹',
       'explorer.refresh': '刷新文件夹',
-      'explorer.showHidden': '显示隐藏文件',
-      'explorer.hideHidden': '隐藏隐藏文件',
+      'explorer.showHidden': '显示隐藏条目',
+      'explorer.hideHidden': '隐藏隐藏条目',
       'explorer.loading': '正在读取文件夹…',
       'explorer.empty': '此文件夹为空。',
+      'explorer.emptyHidden': '这里只有隐藏条目。',
+      'explorer.notPreviewable': '此处无法预览（符号链接或特殊文件）',
       'explorer.truncated': '仅显示前一部分条目。',
       'explorer.retry': '重试',
       'explorer.error': '无法读取此文件夹：{message}',
       'explorer.addHint': '可通过输入框的文件夹图标或“设置 → 工作区文件夹”添加更多目录。',
+      'explorer.addHintNone': '可通过输入框的文件夹图标或“设置 → 工作区文件夹”添加目录。',
       'explorer.noWorkspace': '此会话未关联工作区。',
       'explorer.openFile': '打开 {name}',
       'explorer.folders': '{count} 个文件夹',
+      'explorer.foldersOne': '1 个文件夹',
       'error.actionFailed': '无法更新工作区文件夹：{message}',
       'error.unauthorized': '当前会话未获授权。请刷新页面后重试。',
       'error.forbidden': '当前浏览器无权修改工作区文件夹。',
       'error.unavailable': '工作区文件夹服务不可用。',
       'error.workspaceGone': '该工作区已不存在。',
       'error.invalidPath': '该文件夹不存在，或路径不是绝对路径。',
+      'error.outsideRoot': '该文件夹不在这个工作区的根目录范围内。',
+      'error.unreadable': '无法读取该文件夹。',
       'error.notDirectory': '该路径不是文件夹。',
       'error.tooMany': '该工作区的附加文件夹数量已达上限。',
       'error.pickerUnavailable': '当前部署不支持文件夹浏览器。',
@@ -248,6 +260,8 @@ window.__ModuleLoader__.load({
 .mr-tree-icon{display:inline-flex;align-items:center;color:var(--dsw-alias-label-tertiary);flex:none}
 .mr-tree-name{flex:auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;line-height:1.35}
 .mr-tree-row{display:flex;align-items:center;gap:6px;width:100%;height:26px;padding:0 6px;border:0;border-radius:var(--dsw-radius-xs,4px);background:transparent;color:var(--dsw-alias-label-primary);font:inherit;text-align:left;cursor:pointer}
+.mr-tree-row-static{cursor:default;color:var(--dsw-alias-label-tertiary)}
+.mr-tree-row-static:hover{background:transparent}
 .mr-tree-row:hover .mr-tree-icon,.mr-tree-row:hover .mr-tree-caret{color:var(--dsw-alias-label-secondary)}
 .mr-tree-note{margin:4px 0 4px 22px;color:var(--dsw-alias-label-tertiary);font-size:11px;line-height:1.45;overflow-wrap:anywhere}
 .mr-tree-error{margin:4px 0 4px 22px;color:var(--dsw-alias-state-error-primary);font-size:11px;line-height:1.45;overflow-wrap:anywhere}
@@ -278,6 +292,8 @@ window.__ModuleLoader__.load({
         case 'workspace-not-found': return t('error.workspaceGone')
         case 'invalid-path': return t('error.invalidPath')
         case 'not-directory': return t('error.notDirectory')
+        case 'outside-root': return t('error.outsideRoot')
+        case 'unreadable': return t('error.unreadable')
         case 'too-many-roots': return t('error.tooMany')
         case 'directory-picker/unavailable': return t('error.pickerUnavailable')
         case 'not-found': return t('error.unavailable')
@@ -916,11 +932,14 @@ window.__ModuleLoader__.load({
      * @returns {object} React element.
      */
     function DirLevel({ level, path, depth, levels, loadDir, showHidden, sessionId, tab, t }) {
-      if (level === undefined || level.phase === 'loading') {
-        return h('p', { className: 'mr-tree-note' }, t('explorer.loading'))
+      const all = level?.entries ?? []
+      // A retry keeps the previous rows on screen; only the first read waits.
+      if (level === undefined || (level.phase === 'loading' && all.length === 0)) {
+        return h('p', { className: 'mr-tree-note', role: 'status' }, t('explorer.loading'))
       }
-      if (level.phase === 'error') {
-        return h('div', { className: 'mr-tree-error' },
+      const entries = treeEntries(all, showHidden)
+      const failure = level.phase === 'error'
+        ? h('div', { className: 'mr-tree-error', role: 'alert' },
           h('span', null, t('explorer.error', { message: level.error })),
           h('div', null, h('button', {
             type: 'button',
@@ -928,9 +947,15 @@ window.__ModuleLoader__.load({
             onClick: () => { void loadDir(path) },
           }, t('explorer.retry'))),
         )
+        : null
+      if (failure !== null && all.length === 0) return failure
+      if (entries.length === 0) {
+        return h(Fragment, null,
+          failure,
+          h('p', { className: 'mr-tree-note', role: 'status' },
+            all.length > 0 ? t('explorer.emptyHidden') : t('explorer.empty')),
+        )
       }
-      const entries = treeEntries(level.entries ?? [], showHidden)
-      if (entries.length === 0) return h('p', { className: 'mr-tree-note' }, t('explorer.empty'))
       const onOpen = (target) => {
         try {
           tab.actions.openResource(fileAddress(sessionId, target), { preferNewPane: true })
@@ -939,6 +964,7 @@ window.__ModuleLoader__.load({
         }
       }
       return h(Fragment, null,
+        failure,
         entries.map(entry => entry.type === 'directory'
           ? h(DirNode, {
             key: entry.path,
@@ -951,20 +977,34 @@ window.__ModuleLoader__.load({
             tab,
             t,
           })
-          : h('button', {
-            key: entry.path,
-            type: 'button',
-            className: 'mr-tree-row',
-            style: { paddingLeft: `${String(6 + depth * 12)}px` },
-            title: entry.path,
-            'aria-label': t('explorer.openFile', { name: entry.name }),
-            onClick: () => { onOpen(entry.path) },
-          },
-          h('span', { className: 'mr-tree-caret' }),
-          h('span', { className: 'mr-tree-icon' }, h(FileIcon)),
-          h('span', { className: 'mr-tree-name' }, entry.name),
-          )),
-        level.truncated === true && h('p', { className: 'mr-tree-note' }, t('explorer.truncated')),
+          : entry.type === 'file'
+            ? h('button', {
+              key: entry.path,
+              type: 'button',
+              className: 'mr-tree-row',
+              style: { paddingLeft: `${String(6 + depth * 12)}px` },
+              title: entry.path,
+              'aria-label': t('explorer.openFile', { name: entry.name }),
+              onClick: () => { onOpen(entry.path) },
+            },
+            h('span', { className: 'mr-tree-caret' }),
+            h('span', { className: 'mr-tree-icon' }, h(FileIcon)),
+            h('span', { className: 'mr-tree-name' }, entry.name),
+            )
+            // A symlink that leaves the roots, a symlinked file, or a socket:
+            // shown for orientation, never offered as a target.
+            : h('div', {
+              key: entry.path,
+              className: 'mr-tree-row mr-tree-row-static',
+              style: { paddingLeft: `${String(6 + depth * 12)}px` },
+              title: t('explorer.notPreviewable'),
+              'aria-disabled': true,
+            },
+            h('span', { className: 'mr-tree-caret' }),
+            h('span', { className: 'mr-tree-icon' }, h(FileIcon)),
+            h('span', { className: 'mr-tree-name' }, entry.name),
+            )),
+        level.truncated === true && h('p', { className: 'mr-tree-note', role: 'status' }, t('explorer.truncated')),
       )
     }
 
@@ -1017,17 +1057,22 @@ window.__ModuleLoader__.load({
       // One epoch per tree generation: a refresh retires every in-flight load,
       // while sibling folders expanded at the same time keep their own results.
       const epoch = useRef(0)
+      // One request per path at a time: a re-expand reuses the pending read.
+      const inFlight = useRef(new Set())
       useEffect(() => {
         alive.current = true
         return () => { alive.current = false }
       }, [])
       useEffect(() => {
         epoch.current += 1
+        inFlight.current.clear()
         setLevels({})
       }, [refreshToken, workspaceId, root.path])
       const loadDir = useCallback(async (path) => {
+        if (inFlight.current.has(path)) return
+        inFlight.current.add(path)
         const at = epoch.current
-        setLevels(previous => ({ ...previous, [path]: { phase: 'loading' } }))
+        setLevels(previous => ({ ...previous, [path]: { phase: 'loading', entries: previous[path]?.entries } }))
         try {
           const data = await callHost('list', { workspaceId, path })
           if (!alive.current || at !== epoch.current) return
@@ -1037,7 +1082,12 @@ window.__ModuleLoader__.load({
           }))
         } catch (error) {
           if (!alive.current || at !== epoch.current) return
-          setLevels(previous => ({ ...previous, [path]: { phase: 'error', error: describeError(t, error) } }))
+          setLevels(previous => ({
+            ...previous,
+            [path]: { phase: 'error', error: describeError(t, error), entries: previous[path]?.entries },
+          }))
+        } finally {
+          inFlight.current.delete(path)
         }
       }, [workspaceId, t])
       const level = levels[root.path]
@@ -1087,23 +1137,39 @@ window.__ModuleLoader__.load({
       const { tab } = props.useTabInfo()
       const { snapshot, load } = useRootsData(sessionId)
       const [showHidden, setShowHidden] = useState(false)
+      // The primary root starts open; additional roots start collapsed so a
+      // workspace with many roots makes one read, not one per root.
       const [collapsed, setCollapsed] = useState(() => new Set())
+      const [expandedExtras, setExpandedExtras] = useState(() => new Set())
       const [refreshToken, setRefreshToken] = useState(0)
       const workspace = snapshot.data === null
         ? undefined
         : snapshot.data.workspaces.find(entry => entry.workspaceId === snapshot.data.currentWorkspaceId)
-      const refresh = () => {
+      const workspaceId = workspace === undefined ? undefined : workspace.workspaceId
+      const refresh = useCallback(() => {
         setRefreshToken(value => value + 1)
         void load()
-      }
-      const toggleRoot = (path) => {
-        setCollapsed((previous) => {
+      }, [load])
+      // The right sidebar routes its refresh command (and shortcut) here.
+      useEffect(() => tab.actions.bindCommands({ refresh }), [tab.actions, refresh])
+      // Switching workspace or Session must not carry a stale open/closed set.
+      const rootSignature = workspace === undefined
+        ? ''
+        : workspace.roots.map(root => root.path).join('\u0000')
+      useEffect(() => {
+        setCollapsed(new Set())
+        setExpandedExtras(new Set())
+      }, [workspaceId, rootSignature])
+      const toggleRoot = (root) => {
+        const update = root.primary ? setCollapsed : setExpandedExtras
+        update((previous) => {
           const next = new Set(previous)
-          if (next.has(path)) next.delete(path)
-          else next.add(path)
+          if (next.has(root.path)) next.delete(root.path)
+          else next.add(root.path)
           return next
         })
       }
+      const isOpen = (root) => root.primary ? !collapsed.has(root.path) : expandedExtras.has(root.path)
       if (workspace === undefined) {
         const failed = snapshot.error !== null
         return h('div', { className: 'mr-explorer' },
@@ -1128,7 +1194,9 @@ window.__ModuleLoader__.load({
       return h('div', { className: 'mr-explorer' },
         h('div', { className: 'mr-explorer-head' },
           h('span', { className: 'mr-explorer-title' }, t('explorer.title')),
-          h('span', { className: 'mr-explorer-count' }, t('explorer.folders', { count: String(workspace.roots.length) })),
+          h('span', { className: 'mr-explorer-count' }, workspace.roots.length === 1
+            ? t('explorer.foldersOne')
+            : t('explorer.folders', { count: String(workspace.roots.length) })),
           h('div', { className: 'mr-explorer-tools' },
             h('button', {
               type: 'button',
@@ -1156,12 +1224,12 @@ window.__ModuleLoader__.load({
             tab,
             t,
             showHidden,
-            open: !collapsed.has(root.path),
+            open: isOpen(root),
             onToggle: toggleRoot,
             refreshToken,
           })),
           snapshot.error !== null && h('p', { className: 'mr-error', role: 'alert' }, t('explorer.error', { message: describeSnapshotError(t, snapshot) })),
-          extras === 0 && h('p', { className: 'mr-explorer-hint' }, t('explorer.addHint')),
+          h('p', { className: 'mr-explorer-hint' }, extras === 0 ? t('explorer.addHintNone') : t('explorer.addHint')),
         ),
       )
     }
@@ -1171,11 +1239,10 @@ window.__ModuleLoader__.load({
      * @param {object} props - tab information hook.
      * @returns {object} React element.
      */
-    function ExplorerTitle(props) {
-      const { tab } = props.useTabInfo()
+    function ExplorerTitle({ t }) {
       return h(Fragment, null,
         h('span', { className: 'mr-title-icon' }, h(FolderIcon, { size: 16 })),
-        tab.title,
+        t('explorer.title'),
       )
     }
 
@@ -1485,7 +1552,7 @@ window.__ModuleLoader__.load({
         ctx.effect(() => ctx.sidebarRightTabs.register({
           id: EXPLORER_ID,
           kind: EXPLORER_KIND,
-          priority: 'builtin',
+          priority: 'extension',
           keepMounted: true,
           title: () => I18N.t('explorer.title'),
           guide: [{
