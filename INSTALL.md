@@ -21,19 +21,19 @@
 
 ## 方式 B：Desktop 在另一台机器上
 
-把 [`dist/local-dsh-multi-root-1.0.2.tgz`](dist/local-dsh-multi-root-1.0.2.tgz) 下载到 Desktop 所在的机器，然后：
+把 [`dist/local-dsh-multi-root-1.0.3.tgz`](dist/local-dsh-multi-root-1.0.3.tgz) 下载到 Desktop 所在的机器，然后：
 
 1. 打开 **插件 → 添加插件**
 2. 在“包名或地址”中填入这个 `.tgz` 的**绝对路径**，例如：
 
    ```text
-   /Users/you/Downloads/local-dsh-multi-root-1.0.2.tgz
+   /Users/you/Downloads/local-dsh-multi-root-1.0.3.tgz
    ```
 
    Windows 示例：
 
    ```text
-   C:\Users\you\Downloads\local-dsh-multi-root-1.0.2.tgz
+   C:\Users\you\Downloads\local-dsh-multi-root-1.0.3.tgz
    ```
 
 3. 点 **安装**，按提示重启/刷新
@@ -45,7 +45,7 @@
 如果机器上有 `dsh` 命令：
 
 ```sh
-dsh plugin --profile desktop add /absolute/path/to/local-dsh-multi-root-1.0.2.tgz
+dsh plugin --profile desktop add /absolute/path/to/local-dsh-multi-root-1.0.3.tgz
 ```
 
 Desktop 的 profile 名通常是 `desktop`；以你实际安装的 profile 为准。没有 `dsh` 命令时用方式 A/B。
@@ -79,17 +79,19 @@ Desktop 的 profile 名通常是 `desktop`；以你实际安装的 profile 为�
 - **1.0.0** 的浏览器端用自定义 HTTP 路由，Desktop 外壳不经过该路由，会看到
   “无法加载工作区：HTTP 400”。
 - **1.0.1** 已改用 DSH 自带的 `/api` Typert Remote 通道，Web 和 Desktop 走同一条传输。
-- **1.0.2** 在此基础上新增右侧边栏的 **“工作区文件夹”** 标签页，可浏览所有根目录。
+- **1.0.2** 新增右侧边栏的 **“工作区文件夹”** 标签页，可浏览所有根目录。
+- **1.0.3** 修复该标签页的两个问题：附加目录无法展开；打开文件时第一份在分栏、
+  之后跑到目录所在栏。现在所有文件统一在同一个预览栏打开。图标也改为蓝色线条。
 
 升级步骤：
 
 1. 在 **插件** 页卸载旧的 `dsh-multi-root`（如果界面没有更新入口）。
-2. 按上面的方式 A 或 B 安装 **1.0.2**。
+2. 按上面的方式 A 或 B 安装 **1.0.3**。
 3. 重启 Desktop（或按提示重启）；再刷新页面。
 4. 打开 **设置 → 工作区文件夹**，确认不再报 HTTP 400。
 5. 打开 **Files** 页，点页头新增的文件夹图标；或从输入框文件夹 chip 的
    **“浏览文件夹”** 打开 **“工作区文件夹”** 标签页。
 
 > 版本号必须不同，否则插件管理器可能把新包装成“已安装”。本包的
-> `package.json` 已是 `1.0.2`，压缩包名也随之为
-> `local-dsh-multi-root-1.0.2.tgz`。
+> `package.json` 已是 `1.0.3`，压缩包名也随之为
+> `local-dsh-multi-root-1.0.3.tgz`。

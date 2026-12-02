@@ -475,6 +475,22 @@ window.__ModuleLoader__.load({
       )
     }
 
+    /** The explorer's own mark: a folder outline in the Harness business blue. */
+    function ExplorerIcon({ size = 16 }) {
+      return h('svg', {
+        viewBox: '0 0 16 16',
+        width: size,
+        height: size,
+        fill: 'none',
+        stroke: 'var(--dsw-alias-state-business-primary, #4177e6)',
+        strokeWidth: 1.3,
+        strokeLinejoin: 'round',
+        'aria-hidden': true,
+      },
+      h('path', { d: 'M1.75 3.5h4.1l1.4 1.7h6.99a.51.51 0 0 1 .51.51v6.79a.51.51 0 0 1-.51.51H1.75a.5.5 0 0 1-.5-.5V4a.5.5 0 0 1 .5-.5Z' }),
+      )
+    }
+
     /** A plus glyph at 12px. */
     function PlusIcon() {
       return h('svg', {
@@ -931,7 +947,7 @@ window.__ModuleLoader__.load({
      * @param {object} props - level, depth, tree helpers and copy.
      * @returns {object} React element.
      */
-    function DirLevel({ level, path, depth, levels, loadDir, showHidden, sessionId, tab, t }) {
+    function DirLevel({ level, path, depth, levels, loadDir, showHidden, openFile, t }) {
       const all = level?.entries ?? []
       // A retry keeps the previous rows on screen; only the first read waits.
       if (level === undefined || (level.phase === 'loading' && all.length === 0)) {
@@ -956,13 +972,6 @@ window.__ModuleLoader__.load({
             all.length > 0 ? t('explorer.emptyHidden') : t('explorer.empty')),
         )
       }
-      const onOpen = (target) => {
-        try {
-          tab.actions.openResource(fileAddress(sessionId, target), { preferNewPane: true })
-        } catch (error) {
-          console.warn('[dsh-multi-root] cannot open the selected file:', error)
-        }
-      }
       return h(Fragment, null,
         failure,
         entries.map(entry => entry.type === 'directory'
@@ -973,8 +982,7 @@ window.__ModuleLoader__.load({
             levels,
             loadDir,
             showHidden,
-            sessionId,
-            tab,
+            openFile,
             t,
           })
           : entry.type === 'file'
@@ -985,7 +993,7 @@ window.__ModuleLoader__.load({
               style: { paddingLeft: `${String(6 + depth * 12)}px` },
               title: entry.path,
               'aria-label': t('explorer.openFile', { name: entry.name }),
-              onClick: () => { onOpen(entry.path) },
+              onClick: () => { openFile(entry.path) },
             },
             h('span', { className: 'mr-tree-caret' }),
             h('span', { className: 'mr-tree-icon' }, h(FileIcon)),
@@ -1013,7 +1021,7 @@ window.__ModuleLoader__.load({
      * @param {object} props - entry, depth and tree helpers.
      * @returns {object} React element.
      */
-    function DirNode({ entry, depth, levels, loadDir, showHidden, sessionId, tab, t }) {
+    function DirNode({ entry, depth, levels, loadDir, showHidden, openFile, t }) {
       const [open, setOpen] = useState(false)
       const level = levels[entry.path]
       useEffect(() => {
@@ -1039,8 +1047,7 @@ window.__ModuleLoader__.load({
           levels,
           loadDir,
           showHidden,
-          sessionId,
-          tab,
+          openFile,
           t,
         }),
       )
@@ -1051,7 +1058,7 @@ window.__ModuleLoader__.load({
      * @param {object} props - root view, tree mode and open state.
      * @returns {object} React element.
      */
-    function RootTree({ root, workspaceId, sessionId, tab, t, showHidden, open, onToggle, refreshToken }) {
+    function RootTree({ root, workspaceId, openFile, t, showHidden, open, onToggle, refreshToken }) {
       const [levels, setLevels] = useState({})
       const alive = useRef(true)
       // One epoch per tree generation: a refresh retires every in-flight load,
@@ -1099,7 +1106,7 @@ window.__ModuleLoader__.load({
           type: 'button',
           className: 'mr-tree-root-head',
           'aria-expanded': open,
-          onClick: () => { onToggle(root.path) },
+          onClick: () => { onToggle(root) },
         },
         h(ChevronIcon, { open }),
         h('span', { className: 'mr-tree-icon' }, h(FolderIcon)),
@@ -1119,8 +1126,7 @@ window.__ModuleLoader__.load({
           levels,
           loadDir,
           showHidden,
-          sessionId,
-          tab,
+          openFile,
           t,
         }),
       )
@@ -1134,7 +1140,7 @@ window.__ModuleLoader__.load({
     function ExplorerBody(props) {
       const t = props.t ?? I18N.t
       const sessionId = props.sessionId
-      const { tab } = props.useTabInfo()
+      const { tab, panel } = props.useTabInfo()
       const { snapshot, load } = useRootsData(sessionId)
       const [showHidden, setShowHidden] = useState(false)
       // The primary root starts open; additional roots start collapsed so a
@@ -1142,6 +1148,10 @@ window.__ModuleLoader__.load({
       const [collapsed, setCollapsed] = useState(() => new Set())
       const [expandedExtras, setExpandedExtras] = useState(() => new Set())
       const [refreshToken, setRefreshToken] = useState(0)
+      // The preview pane this tab opens files into. It is created once by
+      // splitting the explorer's own pane, so the first and every later open
+      // land in the same place instead of following whichever pane is active.
+      const previewPane = useRef(undefined)
       const workspace = snapshot.data === null
         ? undefined
         : snapshot.data.workspaces.find(entry => entry.workspaceId === snapshot.data.currentWorkspaceId)
@@ -1170,6 +1180,43 @@ window.__ModuleLoader__.load({
         })
       }
       const isOpen = (root) => root.primary ? !collapsed.has(root.path) : expandedExtras.has(root.path)
+      // One preview pane for the whole explorer. The first file splits this
+      // pane once and every later file reuses the pane it created, so opens do
+      // not follow whichever pane happens to be active.
+      useEffect(() => { previewPane.current = undefined }, [sessionId])
+      const addressOpen = useCallback((address) => {
+        const right = I18N.ctx?.sidebarRight
+        return right !== undefined && typeof right.tabsIn === 'function'
+          && right.tabsIn(sessionId).some(record => record.contentId === address)
+      }, [sessionId])
+      const openFile = useCallback((path) => {
+        const address = fileAddress(sessionId, path)
+        const right = I18N.ctx?.sidebarRight
+        if (previewPane.current !== undefined) {
+          try {
+            tab.actions.openResource(address, { paneId: previewPane.current })
+          } catch (error) {
+            console.warn('[dsh-multi-root] cannot open the selected file:', error)
+          }
+          // The remembered pane may have been closed; fall back to a fresh one.
+          if (addressOpen(address)) return
+          previewPane.current = undefined
+        }
+        let paneId
+        if (right !== undefined && panel !== undefined && panel.isFloating !== true && typeof right.split === 'function') {
+          paneId = right.split(panel.id) ?? undefined
+        }
+        if (paneId !== undefined) previewPane.current = paneId
+        try {
+          tab.actions.openResource(address, paneId === undefined ? {} : { paneId })
+          if (!addressOpen(address) && paneId !== undefined) {
+            previewPane.current = undefined
+            tab.actions.openResource(address)
+          }
+        } catch (error) {
+          console.warn('[dsh-multi-root] cannot open the selected file:', error)
+        }
+      }, [addressOpen, panel, sessionId, tab])
       if (workspace === undefined) {
         const failed = snapshot.error !== null
         return h('div', { className: 'mr-explorer' },
@@ -1220,8 +1267,7 @@ window.__ModuleLoader__.load({
             key: `${workspace.workspaceId}:${root.path}`,
             root,
             workspaceId: workspace.workspaceId,
-            sessionId,
-            tab,
+            openFile,
             t,
             showHidden,
             open: isOpen(root),
@@ -1241,7 +1287,7 @@ window.__ModuleLoader__.load({
      */
     function ExplorerTitle({ t }) {
       return h(Fragment, null,
-        h('span', { className: 'mr-title-icon' }, h(FolderIcon, { size: 16 })),
+        h('span', { className: 'mr-title-icon' }, h(ExplorerIcon, { size: 16 })),
         t('explorer.title'),
       )
     }
@@ -1560,7 +1606,7 @@ window.__ModuleLoader__.load({
             order: 20,
             title: () => I18N.t('explorer.title'),
             description: () => I18N.t('explorer.guide'),
-            icon: FolderIcon,
+            icon: (props) => h(ExplorerIcon, { size: (props && props.size) || 22 }),
           }],
         }), 'dsh-multi-root: explorer type')
 

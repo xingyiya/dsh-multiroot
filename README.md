@@ -44,8 +44,9 @@ its own **Workspace folders** tab to the right sidebar:
    chip dialog's **Browse folders**, or from the right-sidebar guide.
 2. The primary root opens expanded; additional roots start collapsed so a
    workspace with many roots makes one read, not one per root.
-3. Every folder loads only when you expand it, and files open in the normal
-   preview (a new pane is preferred when the layout can split).
+3. Every folder loads only when you expand it. The first file you open splits
+   this pane once; every later file reuses that preview pane instead of
+   following whichever pane is active.
 4. Use the eye button to show or hide dot-prefixed entries, and the refresh
    button (or the sidebar's refresh shortcut) to reload the tree.
 
@@ -95,6 +96,6 @@ halves talk over DSH's shared `/api` Remote channel, so the Desktop shell works
 the same way as the served Web page.
 
 For a Desktop app on another machine, use the packed
-`dist/local-dsh-multi-root-1.0.2.tgz` and enter its absolute path in that field,
+`dist/local-dsh-multi-root-1.0.3.tgz` and enter its absolute path in that field,
 or run `dsh plugin --profile desktop add /path/to/the.tgz`. See
 [INSTALL.md](INSTALL.md) for both routes, labels, and troubleshooting.
