@@ -1,5 +1,7 @@
 # Multi-root workspaces
 
+English | [中文](README.zh.md)
+
 A DeepSeek Harness bundle that lets one workspace own several top-level folders
 from different locations, like VS Code's multi-root workspaces.
 
