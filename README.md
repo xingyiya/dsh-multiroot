@@ -17,6 +17,9 @@ This plugin keeps the original folders where they are:
   absolute paths across them.
 - A **Workspace folders** tab in the right sidebar browses every root with
   lazy directory trees and opens files in the normal preview.
+- The composer's `@` file picker covers every root: additional roots appear as
+  absolute-path candidates, and a bare query such as `@readme` searches the
+  primary folder and all extra folders together.
 - Grants are runtime-only and are re-applied automatically whenever a session
   starts or resumes.
 
@@ -50,15 +53,27 @@ its own **Workspace folders** tab to the right sidebar:
 4. Use the eye button to show or hide dot-prefixed entries, and the refresh
    button (or the sidebar's refresh shortcut) to reload the tree.
 
+**Mention files with `@`**
+
+1. Type `@` in the composer. The primary folder lists its top-level entries as
+   usual, followed by one folder row per additional root.
+2. Type a bare name (`@readme`) to search the primary folder and every
+   additional root together. Additional-root matches show their full parent
+   path and resolve to absolute paths such as `@/home/me/other/README.md`.
+3. To browse an additional root, drill into its root row (Tab or the row's
+   chevron) and keep typing; directory rows continue to drill.
+
 Changes apply immediately to running sessions: the new writable roots are
 granted before the next tool call, and the next model step receives the updated
 root list. No restart or new session is required.
 
 ## Limits
 
-- The built-in **Files** tab and the `@` file picker still browse the primary
-  folder only. Use the plugin's **Workspace folders** tab in the right sidebar
-  to browse every root; the agent can also use absolute paths directly.
+- The built-in **Files** tab still browses the primary folder only. Use the
+  plugin's **Workspace folders** tab in the right sidebar to browse every root.
+- `@` completion offers additional roots as **absolute** paths, because a
+  relative mention always resolves from the primary root. Names that contain
+  spaces are inserted in the quoted `@"…"` form automatically.
 - The explorer reads directories only through the configured roots. A symlink
   that leaves them, a symlinked file, and special files are listed for
   orientation but are not clickable: DSH's preview refuses a symlinked file by
@@ -79,12 +94,13 @@ root list. No restart or new session is required.
 
 | File | Purpose |
 | --- | --- |
-| `index.js` | Host plugin: durable roots, sandbox grants, prompt context, Typert SRC Remote facade |
+| `index.js` | Host plugin: durable roots, sandbox grants, prompt context, `@` completion across roots, Typert SRC Remote facade |
 | `client.js` | Browser plugin: composer chip, dialogs, folder browser, settings page, multi-root explorer tab |
 | `cordis.patch.yml` | Bundle patch inserting the Host row |
 | `locale/en.json`, `locale/zh.json` | Plugin Manager display metadata |
 | `icon.svg` | Plugin icon |
 | `test/host.test.mjs` | Host unit tests with a mocked Cordis context |
+| `test/references.test.mjs` | Additional-root `@` completion tests |
 
 ## Install
 
@@ -96,6 +112,6 @@ halves talk over DSH's shared `/api` Remote channel, so the Desktop shell works
 the same way as the served Web page.
 
 For a Desktop app on another machine, use the packed
-`dist/local-dsh-multi-root-1.0.3.tgz` and enter its absolute path in that field,
+`dist/local-dsh-multi-root-1.0.4.tgz` and enter its absolute path in that field,
 or run `dsh plugin --profile desktop add /path/to/the.tgz`. See
 [INSTALL.md](INSTALL.md) for both routes, labels, and troubleshooting.

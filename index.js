@@ -5,8 +5,9 @@
  * top-level folders that live anywhere on the host: the folders are recorded
  * durably per workspace, granted to every live session of that workspace as
  * additional writable roots, and reported to the model through a prompt
- * context entry. The browser half manages the folder list over a Typert
- * Remote facade reached through the shared `/api` channel.
+ * context entry. It also extends `@` file completion with absolute-path
+ * candidates from those additional roots. The browser half manages the folder
+ * list over a Typert Remote facade reached through the shared `/api` channel.
  *
  * No DSH package is imported at runtime: the Host process resolves only Node
  * built-ins from this package, and every Harness capability is read through
@@ -15,7 +16,7 @@
  * @module dsh-multi-root
  */
 
-import { basename, isAbsolute, join, sep } from 'node:path'
+import { basename, isAbsolute, join, resolve, sep } from 'node:path'
 import { readdir, realpath, stat } from 'node:fs/promises'
 
 /** Cordis plugin name used by loader diagnostics. */
@@ -35,6 +36,44 @@ const MAX_ROOTS = 32
 
 /** Upper bound on one directory listing returned to the explorer. */
 const MAX_DIRECTORY_ENTRIES = 500
+
+/** Upper bound on the candidates one `@` query returns for additional roots. */
+const REFERENCE_MAX_RESULTS = 30
+
+/** Upper bound on the entries indexed across a workspace's additional roots. */
+const REFERENCE_MAX_ENTRIES = 20000
+
+/** Upper bound on directories visited while building one additional-root index. */
+const REFERENCE_MAX_DIRECTORIES = 2000
+
+/** Wall-clock budget for building one additional-root index. */
+const REFERENCE_INDEX_DEADLINE_MS = 2000
+
+/** How long an additional-root index stays fresh before a background rebuild. */
+const REFERENCE_INDEX_TTL_MS = 10000
+
+/**
+ * Directory basenames omitted from `@` completion across additional roots.
+ * They mirror the shipped local provider's defaults so primary and additional
+ * roots hide the same noise.
+ */
+const REFERENCE_EXCLUDED_DIRECTORIES = new Set([
+  '.git',
+  'node_modules',
+  'dist',
+  'build',
+  'out',
+  'coverage',
+  'target',
+  '.next',
+  '.nuxt',
+  '.turbo',
+  '.venv',
+  '__pycache__',
+  '.pytest_cache',
+  '.mypy_cache',
+  '.gradle',
+])
 
 /** A business failure the HTTP layer maps to a status and code. */
 export class MultiRootError extends Error {
@@ -128,6 +167,485 @@ function rootLabel(path) {
   return label.length > 120 ? `${label.slice(0, 117)}…` : label
 }
 
+// ---- additional-root @file completion ---------------------------------------
+
+/**
+ * Host-native path spelling as the `/`-separated text references use.
+ * @param {string} path - host path.
+ * @returns {string} the same path with `/` separators.
+ */
+function wirePath(path) {
+  return sep === '/' ? path : path.split(sep).join('/')
+}
+
+/**
+ * `/`-separated reference text as a host-native path.
+ * @param {string} path - reference path.
+ * @returns {string} the same path with the host separator.
+ */
+function nativePath(path) {
+  return sep === '/' ? path : path.split('/').join(sep)
+}
+
+/**
+ * Whether a reference query names an absolute host path in either spelling.
+ * @param {string} path - query text with `/` separators.
+ * @returns {boolean} absolute verdict.
+ */
+function isWireAbsolute(path) {
+  return path.startsWith('/') || /^[A-Za-z]:\//.test(path)
+}
+
+/**
+ * Final segment of one `/`-separated path.
+ * @param {string} path - reference path.
+ * @returns {string} the final segment, or the whole spelling for a root.
+ */
+function pathName(path) {
+  const trimmed = path.replace(/\/+$/, '')
+  return trimmed.slice(trimmed.lastIndexOf('/') + 1)
+}
+
+/**
+ * Trim trailing separators while preserving filesystem and drive roots.
+ * @param {string} path - reference path with `/` separators.
+ * @returns {string} the root spelling without redundant trailing separators.
+ */
+function trimWireRoot(path) {
+  const trimmed = path.replace(/\/+$/, '')
+  if (trimmed === '') return '/'
+  if (/^[A-Za-z]:$/.test(trimmed)) return `${trimmed}/`
+  return trimmed
+}
+
+/**
+ * Join one relative entry onto a `/`-separated root or directory.
+ * @param {string} base - trimmed absolute directory.
+ * @param {string} relative - relative entry path.
+ * @returns {string} the absolute candidate path.
+ */
+function joinWire(base, relative) {
+  if (relative === '') return base
+  return base.endsWith('/') ? `${base}${relative}` : `${base}/${relative}`
+}
+
+/**
+ * Whether one query ranks hidden paths too.
+ * @param {string} key - root-relative scoring key.
+ * @param {string} query - typed path text.
+ * @returns {boolean} visibility verdict.
+ */
+function referenceVisible(key, query) {
+  if (query.startsWith('.') || query.includes('/.')) return true
+  return !key.split('/').some(segment => segment.startsWith('.'))
+}
+
+/**
+ * Subsequence deficit used as the weakest match tier, mirroring the shipped
+ * local provider so both namespaces order candidates the same way.
+ * @param {string} target - lowercased scoring key.
+ * @param {string} query - lowercased query.
+ * @returns {number | undefined} score, or undefined when the query is not a subsequence.
+ */
+function referenceSubsequenceScore(target, query) {
+  let index = 0
+  let gap = 0
+  for (const character of query) {
+    const found = target.indexOf(character, index)
+    if (found < 0) return undefined
+    gap += found - index
+    index = found + 1
+  }
+  return Math.max(0, 100 - gap)
+}
+
+/**
+ * Score one candidate against the typed fragment.
+ * @param {{ kind: string, path: string }} candidate - path-only candidate.
+ * @param {string} key - root-relative text this candidate is scored by.
+ * @param {string} query - typed path text.
+ * @returns {number | undefined} score, or undefined when it does not match.
+ */
+function referenceScore(candidate, key, query) {
+  if (query === '') return 0
+  const path = key.toLowerCase()
+  const name = path.slice(path.lastIndexOf('/') + 1)
+  const needle = query.toLowerCase()
+  const directoryBonus = candidate.kind === 'directory' ? 25 : 0
+  if (name === needle) return 1000 + directoryBonus
+  if (name.startsWith(needle)) return 900 + directoryBonus
+  if (name.includes(needle)) return 700 + directoryBonus
+  if (path.includes(needle)) return 500 + directoryBonus
+  const subsequence = referenceSubsequenceScore(path, needle)
+  return subsequence === undefined ? undefined : 300 + subsequence + directoryBonus
+}
+
+/**
+ * Rank and cap internal `{ candidate, key }` items deterministically.
+ * @param {{ candidate: { kind: string, path: string }, key: string }[]} items - scored candidates.
+ * @param {string} query - typed path text.
+ * @returns {{ candidate: { kind: string, path: string }, key: string }[]} ranked, capped items.
+ */
+function rankReferenceItems(items, query) {
+  const ranked = []
+  for (const item of items) {
+    const score = referenceScore(item.candidate, item.key, query)
+    if (score !== undefined) ranked.push({ ...item, score })
+  }
+  ranked.sort((left, right) =>
+    right.score - left.score
+    || (left.candidate.kind === 'directory' ? 0 : 1) - (right.candidate.kind === 'directory' ? 0 : 1)
+    || (query === '' ? 0 : left.candidate.path.length - right.candidate.path.length)
+    || (left.candidate.path < right.candidate.path ? -1 : left.candidate.path > right.candidate.path ? 1 : 0))
+  return ranked.slice(0, REFERENCE_MAX_RESULTS).map(({ candidate, key }) => ({ candidate, key }))
+}
+
+/**
+ * Remove duplicate candidate paths while preserving order.
+ * @param {{ path: string }[]} candidates - merged candidates.
+ * @returns {{ path: string }[]} unique candidates.
+ */
+function dedupeReferenceCandidates(candidates) {
+  const seen = new Set()
+  const result = []
+  for (const candidate of candidates) {
+    if (candidate === undefined || typeof candidate.path !== 'string' || seen.has(candidate.path)) continue
+    seen.add(candidate.path)
+    result.push(candidate)
+  }
+  return result
+}
+
+/**
+ * Merge the shipped provider's primary-root candidates with additional-root
+ * candidates. Additional-root paths stay absolute: relative mentions always
+ * resolve from the primary root, so a relative spelling would address the
+ * wrong file.
+ * @param {{ kind: string, path: string }[]} primary - candidates from the existing provider.
+ * @param {{ candidate: { kind: string, path: string }, key: string }[]} extras - additional-root candidates.
+ * @param {string} query - typed path text.
+ * @returns {{ kind: string, path: string }[]} merged candidates.
+ */
+function mergeReferenceCandidates(primary, extras, query) {
+  if (extras.length === 0) return primary
+  if (primary.length === 0) return extras.map(item => item.candidate)
+  if (query === '' || isWireAbsolute(query) || query.includes('/')) {
+    return dedupeReferenceCandidates([...primary, ...extras.map(item => item.candidate)])
+  }
+  const merged = rankReferenceItems([
+    ...primary.map(candidate => ({ candidate, key: candidate.path })),
+    ...extras,
+  ], query)
+  return dedupeReferenceCandidates(merged.map(item => item.candidate))
+}
+
+/**
+ * Reject a cancelled lookup through the caller's own abort reason.
+ * @param {AbortSignal | undefined} signal - caller signal.
+ */
+function throwIfAborted(signal) {
+  if (signal !== undefined && signal.aborted) {
+    throw signal.reason instanceof Error ? signal.reason : new Error('file-reference query aborted')
+  }
+}
+
+/**
+ * Race one shared traversal against this caller's cancellation.
+ * @template T
+ * @param {Promise<T>} promise - shared work.
+ * @param {AbortSignal | undefined} signal - caller signal.
+ * @returns {Promise<T>} the work's value, or a rejection on cancellation.
+ */
+function waitForReference(promise, signal) {
+  if (signal === undefined) return promise
+  if (signal.aborted) return Promise.reject(signal.reason instanceof Error ? signal.reason : new Error('file-reference query aborted'))
+  return new Promise((resolvePromise, rejectPromise) => {
+    const onAbort = () => rejectPromise(signal.reason instanceof Error ? signal.reason : new Error('file-reference query aborted'))
+    signal.addEventListener('abort', onAbort, { once: true })
+    promise.then(
+      (value) => {
+        signal.removeEventListener('abort', onAbort)
+        resolvePromise(value)
+      },
+      (error) => {
+        signal.removeEventListener('abort', onAbort)
+        rejectPromise(error)
+      },
+    )
+  })
+}
+
+/**
+ * Cancellable, cached fuzzy index over a workspace's additional roots.
+ * Directory-scoped queries read live state; bare fuzzy queries share one
+ * bounded traversal so the caret never waits for more than the first query.
+ */
+class AdditionalRootReferenceIndex {
+  /**
+   * @param {string[]} roots - canonical additional roots, shallowest first.
+   */
+  constructor(roots) {
+    this.roots = [...roots]
+    this.settled = undefined
+    this.generation = undefined
+    this.invalidations = 0
+    this.disposed = false
+  }
+
+  /**
+   * Candidates with their root-relative scoring keys, for merging with the
+   * primary provider's list.
+   * @param {string} rawQuery - path text following `@` or `@"`.
+   * @param {AbortSignal | undefined} signal - caller cancellation.
+   * @returns {Promise<{ candidate: { kind: string, path: string }, key: string }[]>} ranked items.
+   */
+  async rank(rawQuery, signal) {
+    throwIfAborted(signal)
+    if (this.disposed) return []
+    const query = String(rawQuery ?? '').replaceAll('\\', '/')
+    if (query === '') {
+      return this.roots.map(root => {
+        const path = trimWireRoot(wirePath(root))
+        return { candidate: { path, kind: 'directory' }, key: pathName(path) }
+      })
+    }
+    if (isWireAbsolute(query)) return this.listAbsolute(query, signal)
+    if (query.includes('/')) return []
+    const entries = await this.indexFor(signal)
+    throwIfAborted(signal)
+    return rankReferenceItems(
+      entries
+        .filter(entry => referenceVisible(entry.key, query))
+        .map(entry => ({ candidate: { path: entry.path, kind: entry.kind }, key: entry.key })),
+      query,
+    )
+  }
+
+  /** Mark the settled index stale; the next bare query rebuilds it. */
+  invalidate() {
+    if (!this.disposed) this.invalidations += 1
+  }
+
+  /** Abort traversal and make later queries return no candidates. */
+  dispose() {
+    if (this.disposed) return
+    this.disposed = true
+    this.generation?.controller.abort(new Error('file-reference index disposed'))
+    this.generation = undefined
+    this.settled = undefined
+  }
+
+  /**
+   * Answer one absolute-path query: list a directory inside a root, walk the
+   * ancestors of a root, or fuzzy-match the indexed absolute paths.
+   * @param {string} query - absolute path text with `/` separators.
+   * @param {AbortSignal | undefined} signal - caller cancellation.
+   * @returns {Promise<{ candidate: { kind: string, path: string }, key: string }[]>} ranked items.
+   */
+  async listAbsolute(query, signal) {
+    const slash = query.lastIndexOf('/')
+    const trailing = slash === query.length - 1
+    const directoryText = trailing ? query : query.slice(0, slash + 1)
+    const fragment = trailing ? '' : query.slice(slash + 1)
+    const directory = resolve(nativePath(directoryText))
+    let canonical
+    try {
+      canonical = await realpath(directory)
+    } catch {
+      canonical = undefined
+    }
+    if (canonical !== undefined && (await isDirectory(canonical))
+      && this.roots.some(root => isPathUnder(root, canonical))) {
+      return this.listDirectory(canonical, fragment, signal)
+    }
+    // The typed directory may be an ancestor of a root; canonicalize it so a
+    // `..`-spelled walk still recognizes the configured roots below.
+    const browse = canonical ?? directory
+    const trail = this.roots.filter(root => isPathUnder(browse, root))
+    if (trail.length > 0) return this.listAncestor(browse, fragment, trail, signal)
+    const entries = await this.indexFor(signal)
+    throwIfAborted(signal)
+    return rankReferenceItems(
+      entries.map(entry => ({ candidate: { path: entry.path, kind: entry.kind }, key: entry.path })),
+      query,
+    )
+  }
+
+  /**
+   * List one directory inside an additional root.
+   * @param {string} directory - canonical directory path.
+   * @param {string} fragment - final segment being typed.
+   * @param {AbortSignal | undefined} signal - caller cancellation.
+   * @returns {Promise<{ candidate: { kind: string, path: string }, key: string }[]>} ranked items.
+   */
+  async listDirectory(directory, fragment, signal) {
+    let dirents
+    try {
+      dirents = await readdir(directory, { withFileTypes: true })
+    } catch {
+      return []
+    }
+    throwIfAborted(signal)
+    const base = trimWireRoot(wirePath(directory))
+    const items = []
+    for (const entry of dirents) {
+      if (entry.name.startsWith('.') && !fragment.startsWith('.')) continue
+      if (entry.isSymbolicLink()) continue
+      const path = joinWire(base, entry.name)
+      if (entry.isDirectory()) {
+        if (REFERENCE_EXCLUDED_DIRECTORIES.has(entry.name)) continue
+        items.push({ candidate: { path, kind: 'directory' }, key: entry.name })
+      } else if (entry.isFile()) {
+        items.push({ candidate: { path, kind: 'file' }, key: entry.name })
+      }
+    }
+    return rankReferenceItems(items, fragment)
+  }
+
+  /**
+   * List an ancestor of the additional roots on the way down to one, keeping
+   * only entries that lead to a root. This lets a user type `/home/user/` and
+   * then pick `project/`.
+   * @param {string} directory - host directory to read.
+   * @param {string} fragment - final segment being typed.
+   * @param {string[]} trail - roots below this directory.
+   * @param {AbortSignal | undefined} signal - caller cancellation.
+   * @returns {Promise<{ candidate: { kind: string, path: string }, key: string }[]>} ranked items.
+   */
+  async listAncestor(directory, fragment, trail, signal) {
+    let dirents
+    try {
+      dirents = await readdir(directory, { withFileTypes: true })
+    } catch {
+      return []
+    }
+    throwIfAborted(signal)
+    const base = trimWireRoot(wirePath(directory))
+    const items = []
+    for (const entry of dirents) {
+      const child = join(directory, entry.name)
+      const isRoot = trail.includes(child)
+      if (!isRoot && entry.name.startsWith('.') && !fragment.startsWith('.')) continue
+      if (entry.isSymbolicLink()) continue
+      if (!trail.some(root => isPathUnder(root, child) || isPathUnder(child, root))) continue
+      const path = joinWire(base, entry.name)
+      if (entry.isDirectory()) {
+        if (!isRoot && REFERENCE_EXCLUDED_DIRECTORIES.has(entry.name)) continue
+        items.push({ candidate: { path, kind: 'directory' }, key: entry.name })
+      } else if (entry.isFile()) {
+        items.push({ candidate: { path, kind: 'file' }, key: entry.name })
+      }
+    }
+    return rankReferenceItems(items, fragment)
+  }
+
+  /**
+   * Entries a bare fuzzy query ranks, from a stale index when one is settled.
+   * @param {AbortSignal | undefined} signal - caller cancellation.
+   * @returns {Promise<{ path: string, kind: string, key: string }[]>} indexed entries.
+   */
+  async indexFor(signal) {
+    const settled = this.settled
+    if (settled === undefined) return waitForReference(this.ensureIndex(), signal)
+    if (settled.version < this.invalidations || Date.now() - settled.builtAt > REFERENCE_INDEX_TTL_MS) {
+      void this.ensureIndex().catch(() => {
+        // A stale index still answers; the next bare query retries the traversal.
+      })
+    }
+    return settled.entries
+  }
+
+  /**
+   * Start (or join) one bounded traversal.
+   * @returns {Promise<{ path: string, kind: string, key: string }[]>} indexed entries.
+   */
+  ensureIndex() {
+    if (this.disposed) return Promise.resolve([])
+    if (this.generation !== undefined) return this.generation.promise
+    const controller = new AbortController()
+    const version = this.invalidations
+    const generation = { controller, promise: null }
+    generation.promise = this.scan(controller.signal).then(
+      (entries) => {
+        if (this.disposed) return entries
+        this.generation = undefined
+        this.settled = { entries, version, builtAt: Date.now() }
+        return entries
+      },
+      (error) => {
+        if (this.generation === generation) this.generation = undefined
+        throw error
+      },
+    )
+    this.generation = generation
+    return generation.promise
+  }
+
+  /**
+   * Breadth-first traversal bounded by entry, directory and wall-clock budgets.
+   * @param {AbortSignal} signal - traversal cancellation.
+   * @returns {Promise<{ path: string, kind: string, key: string }[]>} indexed entries.
+   */
+  async scan(signal) {
+    const entries = []
+    const deadline = Date.now() + REFERENCE_INDEX_DEADLINE_MS
+    let visited = 0
+    let exhausted = false
+
+    /**
+     * @returns {boolean} whether another directory may be visited.
+     */
+    const hasBudget = () => !exhausted
+      && entries.length < REFERENCE_MAX_ENTRIES
+      && visited < REFERENCE_MAX_DIRECTORIES
+      && Date.now() <= deadline
+
+    for (const root of this.roots) {
+      if (!hasBudget()) {
+        exhausted = true
+        break
+      }
+      const wireRoot = trimWireRoot(wirePath(root))
+      entries.push({ path: wireRoot, kind: 'directory', key: pathName(wireRoot) })
+      const queue = [{ absolute: root, relative: '' }]
+      for (let cursor = 0; cursor < queue.length; cursor += 1) {
+        if (!hasBudget()) {
+          exhausted = true
+          break
+        }
+        throwIfAborted(signal)
+        visited += 1
+        const directory = queue[cursor]
+        let dirents
+        try {
+          dirents = await readdir(directory.absolute, { withFileTypes: true })
+        } catch {
+          continue
+        }
+        throwIfAborted(signal)
+        for (const entry of dirents) {
+          if (entry.isSymbolicLink()) continue
+          const relative = directory.relative === '' ? entry.name : `${directory.relative}/${entry.name}`
+          if (entry.isDirectory()) {
+            if (REFERENCE_EXCLUDED_DIRECTORIES.has(entry.name)) continue
+            entries.push({ path: joinWire(wireRoot, relative), kind: 'directory', key: relative })
+            queue.push({ absolute: join(directory.absolute, entry.name), relative })
+          } else if (entry.isFile()) {
+            entries.push({ path: joinWire(wireRoot, relative), kind: 'file', key: relative })
+          }
+          if (entries.length >= REFERENCE_MAX_ENTRIES) {
+            exhausted = true
+            break
+          }
+        }
+        if (exhausted) break
+      }
+      if (exhausted) break
+    }
+    return entries
+  }
+}
+
 /**
  * Resolve and validate a directory the operator asked to add.
  * @param {string} input - path from the browser.
@@ -200,6 +718,8 @@ export function apply(ctx) {
   const rootsByWorkspace = new Map()
   /** session id → Map<root, disposer> for the live grants this plugin owns */
   const grants = new Map()
+  /** workspace id → cached additional-root `@` discovery index */
+  const referenceIndexes = new Map()
   /** serialized live-session synchronization, so root changes never interleave */
   let syncTail = Promise.resolve()
   /** serialized root mutations, so two adds cannot lose one another's write */
@@ -247,6 +767,8 @@ export function apply(ctx) {
       }
     }
     grants.clear()
+    for (const entry of referenceIndexes.values()) entry.index.dispose()
+    referenceIndexes.clear()
   }, 'multi-root: release grants and storage')
 
   const ready = (async () => {
@@ -290,12 +812,50 @@ export function apply(ctx) {
   })()
 
   /**
+   * Drop the cached `@` discovery index for one workspace.
+   * @param {string} workspaceId - workspace whose roots changed or disappeared.
+   */
+  function dropReferenceIndex(workspaceId) {
+    const cached = referenceIndexes.get(workspaceId)
+    if (cached === undefined) return
+    cached.index.dispose()
+    referenceIndexes.delete(workspaceId)
+  }
+
+  /**
+   * The discovery index for one workspace's additional roots. Roots nested in
+   * the primary root or in another additional root are skipped: the enclosing
+   * root already indexes them.
+   * @param {object} workspace - registry-owned Workspace.
+   * @param {string[]} roots - stored additional roots.
+   * @returns {AdditionalRootReferenceIndex} cached index for the current root set.
+   */
+  function referenceIndexFor(workspace, roots) {
+    const effective = []
+    const sorted = [...new Set(roots)]
+      .sort((left, right) => left.length - right.length || (left < right ? -1 : left > right ? 1 : 0))
+    for (const root of sorted) {
+      if (isPathUnder(workspace.path, root)) continue
+      if (effective.some(parent => isPathUnder(parent, root))) continue
+      effective.push(root)
+    }
+    const key = effective.join('\n')
+    const cached = referenceIndexes.get(workspace.id)
+    if (cached !== undefined && cached.key === key) return cached.index
+    if (cached !== undefined) cached.index.dispose()
+    const index = new AdditionalRootReferenceIndex(effective)
+    referenceIndexes.set(workspace.id, { key, index })
+    return index
+  }
+
+  /**
    * Write one workspace's extra roots durably, then publish them in memory.
    * @param {string} workspaceId - workspace identity.
    * @param {string[]} roots - complete canonical extra root list.
    * @returns {Promise<void>} resolution after durability.
    */
   async function persist(workspaceId, roots) {
+    dropReferenceIndex(workspaceId)
     if (roots.length === 0) {
       if (domain !== undefined) await domain.table(TABLE_NAME).delete(workspaceId)
       rootsByWorkspace.delete(workspaceId)
@@ -595,6 +1155,60 @@ export function apply(ctx) {
       })
       return () => {}
     }, 'multi-root: initialize live sessions')
+  })
+
+  // A tool result may have changed an additional root; let the next bare
+  // `@` query rebuild its index while the settled one keeps answering.
+  ctx.on('session/event', (session, event) => {
+    if (event?.type !== 'tool/result') return
+    const workspace = workspaceForCwd(ctx, session?.header?.cwd)
+    if (workspace !== undefined) referenceIndexes.get(workspace.id)?.index.invalidate()
+  })
+
+  // `@` completion: the shipped local provider indexes only the session cwd,
+  // and `ctx.fileReferences` is a single-owner service, so wrap its `list` and
+  // append candidates from the workspace's additional roots. Those candidates
+  // stay ABSOLUTE: relative mentions always resolve from the primary root.
+  ctx.inject(['fileReferences'], (scope) => {
+    const service = scope.fileReferences ?? (typeof scope.get === 'function' ? scope.get('fileReferences') : undefined)
+    if (service === undefined || typeof service.list !== 'function') return
+    const original = service.list
+    const patched = async function (agent, query, signal) {
+      if (disposed) return original.call(service, agent, query, signal)
+      const queryText = String(query ?? '')
+      const primary = Promise.resolve()
+        .then(() => original.call(service, agent, queryText, signal))
+        .then(
+          items => ({ items: Array.isArray(items) ? items : [] }),
+          error => ({ error }),
+        )
+      let extras = []
+      try {
+        await ready
+        if (signal === undefined || !signal.aborted) {
+          const workspace = workspaceForCwd(ctx, agent?.session?.header?.cwd)
+          const roots = workspace === undefined ? [] : rootsByWorkspace.get(workspace.id) ?? []
+          if (roots.length > 0) extras = await referenceIndexFor(workspace, roots).rank(queryText, signal)
+        }
+      } catch (error) {
+        if (signal !== undefined && signal.aborted) throw error
+        console.warn('[dsh-multi-root] additional-root @file discovery failed:', error)
+      }
+      const result = await primary
+      if (signal !== undefined && signal.aborted) {
+        if (result.error !== undefined) throw result.error
+        throw signal.reason instanceof Error ? signal.reason : new Error('file-reference query aborted')
+      }
+      if (result.error !== undefined) {
+        console.warn('[dsh-multi-root] primary @file discovery failed:', result.error)
+        return extras.map(item => item.candidate)
+      }
+      return mergeReferenceCandidates(result.items, extras, queryText)
+    }
+    service.list = patched
+    scope.effect(() => () => {
+      if (service.list === patched) service.list = original
+    }, 'multi-root: @file completion overlay')
   })
 
   // ---- browser-facing RPC channel ---------------------------------------------
