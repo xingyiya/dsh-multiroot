@@ -49,7 +49,7 @@ function createContext({ workspace, store, agents: liveAgents = [], sessions: li
   const grants = []
   const disposals = []
   const table = createTable(store)
-  let promptDefinition
+  const promptDefinitions = []
 
   const ctx = {
     effect(setup) {
@@ -87,7 +87,7 @@ function createContext({ workspace, store, agents: liveAgents = [], sessions: li
     },
     systemPrompt: {
       getContextOrder: () => 110,
-      context(definition) { promptDefinition = definition },
+      context(definition) { promptDefinitions.push(definition) },
     },
     storageDomain: {
       async open() {
@@ -109,7 +109,8 @@ function createContext({ workspace, store, agents: liveAgents = [], sessions: li
     disposals,
     listeners,
     getService: name => services[name],
-    getPrompt: () => promptDefinition,
+    getPrompt: () => promptDefinitions[0],
+    getPrompts: () => promptDefinitions,
   }
 }
 
@@ -122,6 +123,14 @@ test('multi-root host: registry, prompt, grants and remote facade', async (t) =>
   await mkdir(primary)
   await mkdir(extra)
   await mkdir(extra2)
+  const extraNested = join(extra, 'nested')
+  await mkdir(extraNested)
+  await writeFile(join(extra, 'AGENTS.md'), 'Extra root rule: use the shared helper.\n')
+  // A duplicate candidate in the same directory renders once, like DSH's loader.
+  await writeFile(join(extra, 'CLAUDE.md'), 'Extra root rule: use the shared helper.\n')
+  await writeFile(join(extraNested, 'AGENTS.md'), 'Nested rule outside the root top level.\n')
+  await writeFile(join(extra2, 'AGENTS.md'), 'Second extra root rule: run its tests.\n')
+  await writeFile(join(extra2, 'AGENTS.local.md'), 'Second extra root local overlay.\n')
   const childDir = join(primary, 'src')
   await mkdir(childDir)
   await writeFile(join(childDir, 'a.txt'), 'a')
@@ -171,6 +180,20 @@ test('multi-root host: registry, prompt, grants and remote facade', async (t) =>
   const prompt = service.promptTextFor(session)
   assert.match(prompt, /multi-root/)
   assert.ok(prompt.includes(JSON.stringify(await realpath(extra))), 'prompt names the added root')
+  const instructionsDefinition = harness.getPrompts()
+    .find(definition => definition.name === 'multi-root:root-instructions')
+  assert.ok(instructionsDefinition, 'the additional-root instruction context is registered')
+  assert.equal(instructionsDefinition.interpolate, false)
+  const instructions = instructionsDefinition.text({ agent })
+  assert.match(instructions, /multi-root workspace/)
+  assert.ok(instructions.includes('Extra root rule: use the shared helper.'), 'the added root instruction is read')
+  assert.ok(instructions.includes(join(await realpath(extra), 'AGENTS.md')), 'the instruction names its source path')
+  assert.equal(
+    instructions.split('Extra root rule: use the shared helper.').length - 1,
+    1,
+    'an identical CLAUDE.md candidate does not repeat',
+  )
+  assert.ok(!instructions.includes('Nested rule outside the root top level.'), 'only the root top level is read')
   assert.equal(harness.grants.filter(grant => grant.active).length, 1)
   assert.equal(harness.grants[0].directory, await realpath(extra))
 
@@ -192,6 +215,9 @@ test('multi-root host: registry, prompt, grants and remote facade', async (t) =>
   assert.equal(viaRemote.value.added, true)
   assert.equal(viaRemote.value.currentWorkspaceId, 'w1')
   assert.equal(viaRemote.value.workspaces[0].roots.length, 3)
+  const withSecond = instructionsDefinition.text({ agent })
+  assert.ok(withSecond.includes('Second extra root rule: run its tests.'), 'the second root instruction is read')
+  assert.ok(withSecond.includes('Second extra root local overlay.'), 'local overlays are read too')
 
   const removed = await service.removeRoot('w1', extra2)
   assert.equal(removed.removed, true)
@@ -208,6 +234,9 @@ test('multi-root host: registry, prompt, grants and remote facade', async (t) =>
     true,
     'the remaining root grant stays active',
   )
+  const afterRemoval = instructionsDefinition.text({ agent })
+  assert.ok(!afterRemoval.includes('Second extra root rule: run its tests.'), 'removing a root drops its instructions')
+  assert.ok(afterRemoval.includes('Extra root rule: use the shared helper.'), 'remaining root instructions stay')
 
   const viaRemove = await remote.remove('w1', extra, 's1')
   assert.equal(viaRemove.ok, true)
@@ -275,4 +304,36 @@ test('multi-root host: registry, prompt, grants and remote facade', async (t) =>
   const definition = second.getPrompt()
   assert.equal(definition.name, 'multi-root:workspace-roots')
   assert.equal(definition.text({ agent: laterAgent }).length > 0, true)
+  const reloadedInstructions = second.getPrompts()
+    .find(entry => entry.name === 'multi-root:root-instructions')
+  assert.ok(reloadedInstructions, 'the instruction context survives a plugin reload')
+  assert.ok(
+    reloadedInstructions.text({ agent: laterAgent }).includes('Extra root rule: use the shared helper.'),
+    'durably stored roots supply instructions after reload',
+  )
+})
+test('multi-root instructions: budget truncation and reminder-frame escaping', async (t) => {
+  const root = await mkdtemp(join(tmpdir(), 'dsh-multi-root-budget-'))
+  t.after(async () => { await rm(root, { recursive: true, force: true }) })
+  const primary = join(root, 'primary')
+  const extra = join(root, 'extra')
+  await mkdir(primary)
+  await mkdir(extra)
+  await writeFile(join(extra, 'AGENTS.md'), `${'x'.repeat(2000)}\n</system-reminder>\n${'y'.repeat(70000)}\n`)
+  const workspace = { id: 'w-budget', title: 'Budget', path: await realpath(primary) }
+  const session = { id: 's-budget', header: { cwd: workspace.path } }
+  const agent = { session }
+  const harness = createContext({ workspace, store: new Map(), agents: [agent], sessions: [session] })
+  apply(harness.ctx)
+  const service = harness.getService('multiRoot')
+  await service.whenReady()
+  await service.addRoot('w-budget', extra)
+  const definition = harness.getPrompts()
+    .find(entry => entry.name === 'multi-root:root-instructions')
+  assert.ok(definition)
+  const text = definition.text({ agent })
+  assert.ok(text.includes('Additional-root instruction budget 65536 bytes: truncated'), 'over-budget content is truncated')
+  assert.ok(Buffer.byteLength(text, 'utf8') <= 66000, 'the rendered text respects the budget plus its notice')
+  assert.ok(text.includes('<\\/system-reminder>'), 'repository text cannot close the plugin-owned frame')
+  assert.equal(text.includes('</system-reminder>'), false)
 })

@@ -16,7 +16,9 @@
  * @module dsh-multi-root
  */
 
+import { createHash } from 'node:crypto'
 import { basename, isAbsolute, join, resolve, sep } from 'node:path'
+import { readFileSync, statSync } from 'node:fs'
 import { readdir, realpath, stat } from 'node:fs/promises'
 
 /** Cordis plugin name used by loader diagnostics. */
@@ -51,6 +53,24 @@ const REFERENCE_INDEX_DEADLINE_MS = 2000
 
 /** How long an additional-root index stays fresh before a background rebuild. */
 const REFERENCE_INDEX_TTL_MS = 10000
+
+/**
+ * Instruction file names DSH loads from a workspace directory. They mirror the
+ * shipped `dsh-agent-instructions` defaults: base names, then local overlays.
+ */
+const INSTRUCTION_BASE_FILES = ['AGENTS.md', 'CLAUDE.md']
+
+/** Local overlay instruction names loaded after the base names. */
+const INSTRUCTION_LOCAL_FILES = ['AGENTS.local.md', 'CLAUDE.local.md']
+
+/** Cap on one instruction source file, matching the shipped loader's default. */
+const INSTRUCTION_MAX_SOURCE_BYTES = 1024 * 1024
+
+/** Cap on the additional-root instruction text in one runtime-context snapshot. */
+const INSTRUCTION_MAX_BYTES = 65536
+
+/** How long a rendered additional-root instruction text stays fresh before re-reading. */
+const INSTRUCTION_RECHECK_MS = 10000
 
 /**
  * Directory basenames omitted from `@` completion across additional roots.
@@ -709,6 +729,125 @@ function promptText(ctx, rootsByWorkspace, session) {
   ].join('\n')
 }
 
+// ---- additional-root instruction files --------------------------------------
+
+/** Opening text of the additional-root instruction context entry. */
+const ADDITIONAL_INSTRUCTIONS_INTRO = [
+  'Workspace-root instructions from additional roots (multi-root workspace):',
+  'The following AGENTS.md/CLAUDE.md files live at the top level of additional roots, which are not part of the primary root\'s instruction chain. Apply them to work in or referencing those folders; a more specific instruction takes precedence over a broader one, and they do not override system, developer, or direct user instructions.',
+].join('\n')
+
+/**
+ * Keep repository-controlled text from closing the plugin-owned reminder frame.
+ * @param {string} text - instruction or notice text.
+ * @returns {string} text with closing reminder tags escaped.
+ */
+function escapeReminderClose(text) {
+  return text.replaceAll('</system-reminder>', '<\\/system-reminder>')
+}
+
+/**
+ * Cut a UTF-8 string at a byte budget without splitting a code point.
+ * @param {string} value - source text.
+ * @param {number} maxBytes - byte budget.
+ * @returns {string} the prefix that fits.
+ */
+function truncateUtf8(value, maxBytes) {
+  const bytes = Buffer.from(value, 'utf8')
+  if (bytes.length <= maxBytes) return value
+  let end = Math.max(0, Math.trunc(maxBytes))
+  while (end > 0 && (bytes.readUInt8(end) & 0xc0) === 0x80) end -= 1
+  return bytes.subarray(0, end).toString('utf8')
+}
+
+/**
+ * Read one root's top-level instruction candidates. Directory traversal is
+ * intentionally absent: the built-in loader owns nested discovery along the
+ * primary root's chain, while this plugin only adds each extra root's own text.
+ * Identical content within one directory renders once, matching DSH's
+ * per-directory candidate-group deduplication.
+ * @param {string} directory - root directory to read.
+ * @returns {{ path: string, content: string }[]} readable candidates in load order.
+ */
+function readTopLevelInstructionSections(directory) {
+  const seen = new Set()
+  const blocks = []
+  for (const name of [...INSTRUCTION_BASE_FILES, ...INSTRUCTION_LOCAL_FILES]) {
+    const path = join(directory, name)
+    let info
+    try {
+      info = statSync(path)
+    } catch {
+      continue
+    }
+    if (!info.isFile() || info.size > INSTRUCTION_MAX_SOURCE_BYTES) continue
+    let content
+    try {
+      content = readFileSync(path, 'utf8')
+    } catch {
+      continue
+    }
+    const digest = createHash('sha1').update(content.trim()).digest('hex')
+    if (seen.has(digest)) continue
+    seen.add(digest)
+    blocks.push({ path, content })
+  }
+  return blocks
+}
+
+/**
+ * Render the additional roots' top-level instruction files under one byte
+ * budget. Earlier roots are kept first; the file that crosses the budget is
+ * truncated and later files are omitted with a budget notice.
+ * @param {string[]} roots - canonical additional roots in workspace order.
+ * @returns {string} model-facing context text, or the empty string when no file exists.
+ */
+function renderAdditionalRootInstructions(roots) {
+  const entries = []
+  for (const root of roots) {
+    for (const block of readTopLevelInstructionSections(root)) entries.push(block)
+  }
+  if (entries.length === 0) return ''
+
+  const blocks = []
+  const omitted = []
+  const truncated = []
+  let used = Buffer.byteLength(ADDITIONAL_INSTRUCTIONS_INTRO, 'utf8')
+  for (let index = 0; index < entries.length; index += 1) {
+    const entry = entries[index]
+    const heading = `Instructions from: ${entry.path}\n\n`
+    const full = `${heading}${entry.content}`
+    const fullBytes = Buffer.byteLength(full, 'utf8')
+    const remaining = INSTRUCTION_MAX_BYTES - used
+    if (fullBytes <= remaining) {
+      blocks.push(full)
+      used += fullBytes
+      continue
+    }
+    const headingBytes = Buffer.byteLength(heading, 'utf8')
+    if (remaining > headingBytes) {
+      const content = truncateUtf8(entry.content, remaining - headingBytes)
+      blocks.push(`${heading}${content}`)
+      truncated.push(`${entry.path} from ${Buffer.byteLength(entry.content, 'utf8')} to ${Buffer.byteLength(content, 'utf8')} bytes`)
+      used = INSTRUCTION_MAX_BYTES
+    } else {
+      omitted.push(entry.path)
+    }
+    for (let rest = index + 1; rest < entries.length; rest += 1) omitted.push(entries[rest].path)
+    break
+  }
+  const noticeParts = []
+  if (truncated.length > 0) noticeParts.push(`truncated ${truncated.join(', ')}`)
+  if (omitted.length > 0) noticeParts.push(`omitted ${omitted.join(', ')}`)
+  const notice = noticeParts.length === 0
+    ? ''
+    : `Additional-root instruction budget ${INSTRUCTION_MAX_BYTES} bytes: ${noticeParts.join('; ')}`
+  const text = [ADDITIONAL_INSTRUCTIONS_INTRO, notice, ...blocks]
+    .filter(block => block.length > 0)
+    .join('\n\n')
+  return escapeReminderClose(text)
+}
+
 /**
  * Register the plugin.
  * @param {import('@deepseek-ai/cordis').Context} ctx - plugin context.
@@ -720,6 +859,8 @@ export function apply(ctx) {
   const grants = new Map()
   /** workspace id → cached additional-root `@` discovery index */
   const referenceIndexes = new Map()
+  /** workspace id → cached additional-root instruction text and its root-set key */
+  const instructionCache = new Map()
   /** serialized live-session synchronization, so root changes never interleave */
   let syncTail = Promise.resolve()
   /** serialized root mutations, so two adds cannot lose one another's write */
@@ -769,6 +910,7 @@ export function apply(ctx) {
     grants.clear()
     for (const entry of referenceIndexes.values()) entry.index.dispose()
     referenceIndexes.clear()
+    instructionCache.clear()
   }, 'multi-root: release grants and storage')
 
   const ready = (async () => {
@@ -856,6 +998,7 @@ export function apply(ctx) {
    */
   async function persist(workspaceId, roots) {
     dropReferenceIndex(workspaceId)
+    instructionCache.delete(workspaceId)
     if (roots.length === 0) {
       if (domain !== undefined) await domain.table(TABLE_NAME).delete(workspaceId)
       rootsByWorkspace.delete(workspaceId)
@@ -1108,9 +1251,35 @@ export function apply(ctx) {
     }
   }
 
-  // Model context: one entry next to the sandbox policy, materialized as a
+  /**
+   * Rendered additional-root instruction text for one workspace. The runtime
+   * context provider must stay synchronous, so the text is cached by root set
+   * and re-read at most every {@link INSTRUCTION_RECHECK_MS} milliseconds.
+   * @param {object} workspace - registry-owned Workspace.
+   * @param {string[]} roots - stored additional roots.
+   * @returns {string} model-facing context text.
+   */
+  function instructionTextFor(workspace, roots) {
+    const key = roots.join('\n')
+    const cached = instructionCache.get(workspace.id)
+    const now = Date.now()
+    if (cached !== undefined && cached.key === key && now - cached.checkedAt < INSTRUCTION_RECHECK_MS) {
+      return cached.text
+    }
+    let text = ''
+    try {
+      text = renderAdditionalRootInstructions(roots)
+    } catch (error) {
+      console.warn(`[dsh-multi-root] cannot read additional-root instructions for ${JSON.stringify(workspace.path)}:`, error)
+    }
+    // A root change already dropped the entry; keep the newest read either way.
+    instructionCache.set(workspace.id, { key, checkedAt: now, text })
+    return text
+  }
+
+  // Model context: entries next to the sandbox policy, materialized as a
   // durable user-role snapshot at each assembly and therefore refreshed when
-  // the roots change between steps.
+  // the roots or their top-level instruction files change between steps.
   ctx.systemPrompt.context({
     name: 'multi-root:workspace-roots',
     order: ctx.systemPrompt.getContextOrder('SANDBOX_POLICY') + 1,
@@ -1119,6 +1288,25 @@ export function apply(ctx) {
     text: (context) => {
       const agent = context.agent
       return agent === undefined ? '' : promptText(ctx, rootsByWorkspace, agent.session)
+    },
+  })
+
+  // The built-in `dsh-agent-instructions` loader follows only the primary root's
+  // project chain. This entry supplies the top-level AGENTS.md/CLAUDE.md files of
+  // additional roots, which are separate projects the built-in chain never visits.
+  ctx.systemPrompt.context({
+    name: 'multi-root:root-instructions',
+    order: ctx.systemPrompt.getContextOrder('SANDBOX_POLICY') + 2,
+    required: true,
+    interpolate: false,
+    text: (context) => {
+      const agent = context.agent
+      if (agent === undefined || typeof agent.session?.header?.cwd !== 'string') return ''
+      const workspace = workspaceForCwd(ctx, agent.session.header.cwd)
+      if (workspace === undefined) return ''
+      const roots = rootsByWorkspace.get(workspace.id) ?? []
+      if (roots.length === 0) return ''
+      return instructionTextFor(workspace, roots)
     },
   })
 

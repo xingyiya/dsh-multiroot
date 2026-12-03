@@ -15,6 +15,9 @@ This plugin keeps the original folders where they are:
   and `bash` work in all of them under the normal `workspace-write` policy.
 - A prompt-context entry tells the model the exact roots and asks it to use
   absolute paths across them.
+- Each extra root's top-level `AGENTS.md`, `CLAUDE.md` and their `.local.md`
+  overlays are read into a runtime-context snapshot, because DSH's own
+  instruction loader follows only the primary root's project chain.
 - A **Workspace folders** tab in the right sidebar browses every root with
   lazy directory trees and opens files in the normal preview.
 - The composer's `@` file picker covers every root: additional roots appear as
@@ -65,12 +68,20 @@ its own **Workspace folders** tab to the right sidebar:
 
 Changes apply immediately to running sessions: the new writable roots are
 granted before the next tool call, and the next model step receives the updated
-root list. No restart or new session is required.
+root list and additional-root instructions. No restart or new session is
+required.
 
 ## Limits
 
 - The built-in **Files** tab still browses the primary folder only. Use the
   plugin's **Workspace folders** tab in the right sidebar to browse every root.
+- DSH reads the primary root's instruction chain itself (`AGENTS.md`,
+  `CLAUDE.md`, `.local.md` overlays from the project root down to the session
+  working directory). This plugin adds only each **additional root's top level**:
+  nested instruction files below an extra root are not discovered.
+- Additional-root instruction text is capped at 64 KiB; over-budget content is
+  truncated and later files are omitted with a visible notice. Files are re-read
+  at most every 10 seconds, so an edit can take up to one model step to appear.
 - `@` completion offers additional roots as **absolute** paths, because a
   relative mention always resolves from the primary root. Names that contain
   spaces are inserted in the quoted `@"…"` form automatically.
@@ -94,7 +105,7 @@ root list. No restart or new session is required.
 
 | File | Purpose |
 | --- | --- |
-| `index.js` | Host plugin: durable roots, sandbox grants, prompt context, `@` completion across roots, Typert SRC Remote facade |
+| `index.js` | Host plugin: durable roots, sandbox grants, prompt and instruction context, `@` completion across roots, Typert SRC Remote facade |
 | `client.js` | Browser plugin: composer chip, dialogs, folder browser, settings page, multi-root explorer tab |
 | `cordis.patch.yml` | Bundle patch inserting the Host row |
 | `locale/en.json`, `locale/zh.json` | Plugin Manager display metadata |
@@ -112,6 +123,6 @@ halves talk over DSH's shared `/api` Remote channel, so the Desktop shell works
 the same way as the served Web page.
 
 For a Desktop app on another machine, use the packed
-`dist/local-dsh-multi-root-1.0.4.tgz` and enter its absolute path in that field,
+`dist/local-dsh-multi-root-1.0.5.tgz` and enter its absolute path in that field,
 or run `dsh plugin --profile desktop add /path/to/the.tgz`. See
 [INSTALL.md](INSTALL.md) for both routes, labels, and troubleshooting.

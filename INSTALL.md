@@ -21,19 +21,19 @@
 
 ## 方式 B：Desktop 在另一台机器上
 
-把 [`dist/local-dsh-multi-root-1.0.4.tgz`](dist/local-dsh-multi-root-1.0.4.tgz) 下载到 Desktop 所在的机器，然后：
+把 [`dist/local-dsh-multi-root-1.0.5.tgz`](dist/local-dsh-multi-root-1.0.5.tgz) 下载到 Desktop 所在的机器，然后：
 
 1. 打开 **插件 → 添加插件**
 2. 在“包名或地址”中填入这个 `.tgz` 的**绝对路径**，例如：
 
    ```text
-   /Users/you/Downloads/local-dsh-multi-root-1.0.4.tgz
+   /Users/you/Downloads/local-dsh-multi-root-1.0.5.tgz
    ```
 
    Windows 示例：
 
    ```text
-   C:\Users\you\Downloads\local-dsh-multi-root-1.0.4.tgz
+   C:\Users\you\Downloads\local-dsh-multi-root-1.0.5.tgz
    ```
 
 3. 点 **安装**，按提示重启/刷新
@@ -45,7 +45,7 @@
 如果机器上有 `dsh` 命令：
 
 ```sh
-dsh plugin --profile desktop add /absolute/path/to/local-dsh-multi-root-1.0.4.tgz
+dsh plugin --profile desktop add /absolute/path/to/local-dsh-multi-root-1.0.5.tgz
 ```
 
 Desktop 的 profile 名通常是 `desktop`；以你实际安装的 profile 为准。没有 `dsh` 命令时用方式 A/B。
@@ -64,7 +64,7 @@ Desktop 的 profile 名通常是 `desktop`；以你实际安装的 profile 为�
 
 - 在任意会话的输入框左侧会出现**文件夹 chip**；点开即可添加/移除目录。
 - 也可以打开 **设置（Settings）→ 工作区文件夹（Workspace folders）** 管理所有工作区。
-- 附加目录会授权给运行中的会话；Agent 需要在新的一步里才会看到更新后的根目录列表。
+- 附加目录会授权给运行中的会话；Agent 需要在新的一步里才会看到更新后的根目录列表和附加根目录顶层的 `AGENTS.md` / `CLAUDE.md` 指令。
 - **浏览附加目录**：右侧边栏新增 **“工作区文件夹”** 标签页。可以从 **Files 页头的文件夹图标**、文件夹 chip 弹窗里的 **“浏览文件夹”**，或右侧边栏引导页打开。
 - 内置 **Files** 侧栏仍只显示主目录；浏览全部根目录请用上面的标签页。
 - 输入框的 `@` 文件选择器现在覆盖所有根目录：输入 `@` 会在主目录条目后列出每个
@@ -86,16 +86,18 @@ Desktop 的 profile 名通常是 `desktop`；以你实际安装的 profile 为�
   之后跑到目录所在栏。现在所有文件统一在同一个预览栏打开。图标也改为蓝色线条。
 - **1.0.4** 让输入框的 `@` 文件选择器覆盖附加目录：裸名称会同时搜索所有根目录，
   附加目录的文件以绝对路径插入，并支持从附加目录所在路径逐级下钻。
+- **1.0.5** 把附加根目录顶层的 `AGENTS.md`、`CLAUDE.md` 及 `.local.md`
+  读取为运行时上下文，并在根目录增删后刷新。
 
 升级步骤：
 
 1. 在 **插件** 页卸载旧的 `dsh-multi-root`（如果界面没有更新入口）。
-2. 按上面的方式 A 或 B 安装 **1.0.4**。
+2. 按上面的方式 A 或 B 安装 **1.0.5**。
 3. 重启 Desktop（或按提示重启）；再刷新页面。
 4. 打开 **设置 → 工作区文件夹**，确认不再报 HTTP 400。
 5. 打开 **Files** 页，点页头新增的文件夹图标；或从输入框文件夹 chip 的
    **“浏览文件夹”** 打开 **“工作区文件夹”** 标签页。
 
 > 版本号必须不同，否则插件管理器可能把新包装成“已安装”。本包的
-> `package.json` 已是 `1.0.4`，压缩包名也随之为
-> `local-dsh-multi-root-1.0.4.tgz`。
+> `package.json` 已是 `1.0.5`，压缩包名也随之为
+> `local-dsh-multi-root-1.0.5.tgz`。
